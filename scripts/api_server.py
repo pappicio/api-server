@@ -123,14 +123,6 @@ RADXA_TEMP_FILE = "/tmp/radxa_soc_temp"
 
 # Authorized clients
 
-ALLOWED_IPS = {"127.0.0.1"}
-
-if RADXA_HOST:
-    ALLOWED_IPS.add(RADXA_HOST)
-
-if CREATOR_HOST and CREATOR_HOST != "127.0.0.1":
-    ALLOWED_IPS.add(CREATOR_HOST)
-
 ALLOWED_NETWORKS_LIST = []
 
 # Detect private IPv4 networks directly from active interfaces.
@@ -321,22 +313,28 @@ setTimeout(poll, 20000);
 # ACCESS CONTROL
 # ============================================================
 
-def allowed_client(address):
+DENIED_IPS = frozenset()
+DENIED_NETWORKS = ()
 
+def allowed_client(address):
     try:
         ip = ipaddress.ip_address(address)
-
-        if str(ip) in ALLOWED_IPS:
-            return True
-
-        return any(
-            ip in ipaddress.ip_network(net)
-            for net in ALLOWED_NETWORKS
-        )
-
     except ValueError:
         return False
 
+    if str(ip) in DENIED_IPS:
+        return False
+
+    if any(ip in ipaddress.ip_network(net) for net in DENIED_NETWORKS):
+        return False
+
+    if ip.is_loopback:
+        return True
+
+    return any(
+        ip in ipaddress.ip_network(net)
+        for net in ALLOWED_NETWORKS
+    )
 
 # ============================================================
 # TOOLCHANGES SYNCHRONIZATION
@@ -1926,7 +1924,9 @@ if __name__ == "__main__":
     print(" FlashForge Creator 5 API Server")
     print("===================================")
     print("Listening on %s:%s" % (HOST, PORT))
-    print("Authorized IPs:", ALLOWED_IPS)
+    print("Authorized networks:", ALLOWED_NETWORKS)
+    print("Denied IPs:", sorted(DENIED_IPS))
+    print("Denied networks:", DENIED_NETWORKS)
     print("Mode:", get_mode())
 
 
