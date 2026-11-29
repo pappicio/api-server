@@ -1,7 +1,7 @@
 {
   "id": "api-server",
   "name": "API Server",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Mode Monitor must be installed on a Raspberry Pi or compatible remote Linux host to enable remote synchronization and External Host features. Local API functionality remains available without a remote host. Provides printer information, configuration and calibration APIs, SoC/Tunneled mode switching, synchronization, and remote host integration. May degrade system performance.",
   "startup": [
     {
@@ -17,5 +17,9 @@
     "install": "install.sh",
     "update": "update.sh",
     "uninstall": "uninstall.sh"
-  }
+  },
+  "moonraker_components": [
+    "moonraker/radxa_temp.py"
+  ],
+  "moonraker_config": "moonraker/radxa_temp.conf"
 }
