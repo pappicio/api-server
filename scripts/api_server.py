@@ -170,7 +170,12 @@ try:
 except Exception as e:
     print("[API] Unable to detect local LAN networks: %s" % e, flush=True)
 
-ALLOWED_NETWORKS = tuple(ALLOWED_NETWORKS_LIST)
+
+
+ALLOWED_NETWORKS = tuple(dict.fromkeys(
+    [str(n) for n in PRIVATE_NETWORKS] + ALLOWED_NETWORKS_LIST
+))
+
 
 
 # JSON files exposed by the API
