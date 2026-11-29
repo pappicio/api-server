@@ -1472,6 +1472,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 config["probe"]
             )
 
+            html = html.replace("//127.0.0.1", "//" + self.headers.get("Host", "127.0.0.1").split(":")[0])
             self.send_html(200, html)
 
         except Exception as e:
