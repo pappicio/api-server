@@ -133,32 +133,50 @@ if CREATOR_HOST and CREATOR_HOST != "127.0.0.1":
 
 ALLOWED_NETWORKS_LIST = []
 
+# Detect private IPv4 networks directly from active interfaces.
+# This does not depend on CREATOR_HOST or the remote host configuration.
+PRIVATE_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+
 try:
-    if CREATOR_HOST and CREATOR_HOST != "127.0.0.1":
-        import subprocess
+    interfaces = subprocess.check_output(
+        ["ip", "-o", "-f", "inet", "addr", "show", "up"],
+        text=True,
+        stderr=subprocess.DEVNULL,
+        timeout=3,
+    )
 
-        interfaces = subprocess.check_output(
-            ["ip", "-o", "-f", "inet", "addr", "show"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-        )
+    excluded_prefixes = (
+        "docker", "veth", "virbr", "tun", "tap",
+        "wg", "tailscale", "zt", "ppp", "vpn",
+    )
 
-        for line in interfaces.splitlines():
-            fields = line.split()
-            if "inet" not in fields:
-                continue
+    for line in interfaces.splitlines():
+        fields = line.split()
+        if "inet" not in fields:
+            continue
 
-            address = fields[fields.index("inet") + 1]
-            interface = ipaddress.ip_interface(address)
+        iface_name = fields[1].rstrip(":").split("@", 1)[0].lower()
 
-            if interface.ip == ipaddress.ip_address(CREATOR_HOST):
-                network = str(interface.network)
-                if network not in ALLOWED_NETWORKS_LIST:
-                    ALLOWED_NETWORKS_LIST.append(network)
+        if iface_name == "lo" or iface_name.startswith(excluded_prefixes):
+            continue
+
+        address = fields[fields.index("inet") + 1]
+        interface = ipaddress.ip_interface(address)
+
+        if interface.ip.is_loopback:
+            continue
+
+        if any(interface.ip in network for network in PRIVATE_NETWORKS):
+            network = str(interface.network)
+            if network not in ALLOWED_NETWORKS_LIST:
+                ALLOWED_NETWORKS_LIST.append(network)
 
 except Exception as e:
-    print("[API] Unable to detect local LAN subnet: %s" % e, flush=True)
+    print("[API] Unable to detect local LAN networks: %s" % e, flush=True)
 
 ALLOWED_NETWORKS = tuple(ALLOWED_NETWORKS_LIST)
 
