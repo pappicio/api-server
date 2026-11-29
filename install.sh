@@ -245,3 +245,6 @@ else:
 PY
 
 echo "[API Server] Installation completed successfully."
+
+# Restart API Server after installation or update.
+sh "$PLUGIN_DIR/restart.sh"
