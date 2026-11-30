@@ -118,7 +118,7 @@ NOZZLE_HOURS_KEYS = tuple("nozzle_seconds_t%d" % i for i in range(4))
 
 
 # Radxa SoC temperature
-RADXA_TEMP_FILE = "/tmp/radxa_soc_temp"
+RADXA_TEMP_FILE = "/usr/data/logs/radxa_soc_temp"
 
 
 # Authorized clients

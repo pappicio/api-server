@@ -17,9 +17,5 @@
     "install": "install.sh",
     "update": "update.sh",
     "uninstall": "uninstall.sh"
-  },
-  "moonraker_components": [
-    "moonraker/radxa_temp.py"
-  ],
-  "moonraker_config": "moonraker/radxa_temp.conf"
+  }
 }
