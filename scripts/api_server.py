@@ -118,13 +118,50 @@ RADXA_MDNS_INTERVAL = 60
 RADXA_MDNS_NAV_FILE = "/usr/data/opencreator/klipper/config/.theme/navi.json"
 
 
-def mdns_write_json(path, data):
-    directory = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(prefix=".mdns-", suffix=".tmp", dir=directory)
+AVAHI_RESOLVER = "/opt/bin/avahi-resolve-host-name"
+MDNS_LAST_STATE = {}
+
+
+def mdns_log(key, message):
+    """Log only when the message for this key changes (no spam every minute)."""
+    if MDNS_LAST_STATE.get(key) != message:
+        MDNS_LAST_STATE[key] = message
+        print("[API mDNS] " + message, flush=True)
+
+
+def resolve_mdns(hostname):
+    """IPv4 of a .local name. The Creator libc cannot resolve mDNS itself."""
+    try:
+        result = subprocess.run(
+            [AVAHI_RESOLVER, "-4", hostname], stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10)
+        parts = result.stdout.split()
+        if result.returncode != 0 or len(parts) < 2:
+            return None
+        address = ipaddress.IPv4Address(parts[1])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if (address.is_loopback or address.is_unspecified
+            or address.is_link_local or address.is_multicast):
+        return None
+    return str(address)
+
+
+def mdns_write_json(path, data, indent=4):
+    """Atomic write that keeps the permissions and owner of the file."""
+    try:
+        previous = os.stat(path)
+    except OSError:
+        previous = None
+    fd, tmp = tempfile.mkstemp(prefix=".mdns-", suffix=".tmp",
+                               dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=4)
+            json.dump(data, f, indent=indent)
             f.write("\n")
+        os.chmod(tmp, stat.S_IMODE(previous.st_mode) if previous else 0o644)
+        if previous:
+            os.chown(tmp, previous.st_uid, previous.st_gid)
         os.replace(tmp, path)
     except Exception:
         try:
@@ -134,85 +171,86 @@ def mdns_write_json(path, data):
         raise
 
 
-def sync_mdns_configuration():
-    global API_CONFIG, REMOTE_CANDIDATE, RADXA_HOST
-    global SYNC_FIRMWARE_RES, RADXA_TOOLCHANGES_URL
-    global RADXA_NOZZLE_HOURS_URL, RADXA_FIRMWARE_RES_URL
-    global REMOTE_HOST_ONLINE, CREATOR_HOST
+def sync_radxa_address():
+    global API_CONFIG, REMOTE_CANDIDATE, RADXA_HOST, SYNC_FIRMWARE_RES
+    global RADXA_TOOLCHANGES_URL, RADXA_NOZZLE_HOURS_URL
+    global RADXA_FIRMWARE_RES_URL
+
+    radxa_ip = resolve_mdns(RADXA_MDNS_HOSTNAME)
+    if not radxa_ip:
+        # SBC off: keep the last known address.
+        mdns_log("radxa", RADXA_MDNS_HOSTNAME + " non risponde")
+        return
 
     try:
-        radxa_ip = str(ipaddress.IPv4Address(
-            socket.gethostbyname(RADXA_MDNS_HOSTNAME)
-        ))
-
-        address = ipaddress.IPv4Address(radxa_ip)
-        if address.is_loopback or address.is_unspecified or address.is_link_local or address.is_multicast:
-            raise ValueError("Indirizzo mDNS non valido: " + radxa_ip)
-
         with open(API_CONFIG_FILE, "r") as f:
             raw = f.read()
+    except FileNotFoundError:
+        raw = '{"sync_firmware_res": true}'
 
-        normalized = re.sub(r",(\s*[}\]])", r"\1", raw)
-        config = json.loads(normalized)
+    # Tolerate a trailing comma left by a manual edit.
+    normalized = re.sub(r",(\s*[}\]])", r"\1", raw)
+    config = json.loads(normalized)
+    if not isinstance(config, dict):
+        raise ValueError("api-server.json non valido")
 
-        if not isinstance(config, dict):
-            raise ValueError("api-server.json non valido")
-
-        config_changed = (
-            config.get("remote_host") != radxa_ip
-            or normalized != raw
-        )
+    if config.get("remote_host") != radxa_ip or normalized != raw:
         config["remote_host"] = radxa_ip
+        mdns_write_json(API_CONFIG_FILE, config)
 
-        if config_changed:
-            mdns_write_json(API_CONFIG_FILE, config)
-            print("[API mDNS] api-server.json aggiornato: " + radxa_ip, flush=True)
+    API_CONFIG = config
+    REMOTE_CANDIDATE = radxa_ip
+    RADXA_HOST = radxa_ip
+    SYNC_FIRMWARE_RES = config.get("sync_firmware_res", False) is True
+    RADXA_TOOLCHANGES_URL = "http://%s:8765/api/toolchanges" % radxa_ip
+    RADXA_NOZZLE_HOURS_URL = "http://%s:8765/api/nozzle_hours" % radxa_ip
+    RADXA_FIRMWARE_RES_URL = "http://%s:8765/api/firmware_res" % radxa_ip
+    mdns_log("radxa", "SBC: " + radxa_ip)
 
-        API_CONFIG = config
-        REMOTE_CANDIDATE = radxa_ip
-        RADXA_HOST = radxa_ip
-        SYNC_FIRMWARE_RES = config.get("sync_firmware_res", False) is True
 
-        RADXA_TOOLCHANGES_URL = "http://%s:8765/api/toolchanges" % radxa_ip
-        RADXA_NOZZLE_HOURS_URL = "http://%s:8765/api/nozzle_hours" % radxa_ip
-        RADXA_FIRMWARE_RES_URL = "http://%s:8765/api/firmware_res" % radxa_ip
+def sync_creator_address():
+    """Own address, mode switch links and the Mainsail menu entry."""
+    global CREATOR_HOST
 
-        REMOTE_HOST_ONLINE = remote_host_available()
-        CREATOR_HOST = get_creator_ip()
+    CREATOR_HOST = get_creator_ip()
+    ready = not CREATOR_HOST.startswith("127.")
 
-        if CREATOR_HOST:
-            if os.path.isfile(RADXA_MDNS_NAV_FILE):
-                with open(RADXA_MDNS_NAV_FILE, "r") as f:
-                    navigation = json.load(f)
+    remote = "http://%s/" % (RADXA_HOST or CREATOR_HOST)
+    GO["go_tunneled"].update(url=remote, probe=remote)
+    GO["go_soc"].update(url="http://%s/" % CREATOR_HOST,
+                        probe="http://%s:7125/server/info" % CREATOR_HOST)
 
-                if isinstance(navigation, list):
-                    href = "http://%s:8765/go_tunneled" % CREATOR_HOST
-                    nav_changed = False
+    if not ready or not os.path.isfile(RADXA_MDNS_NAV_FILE):
+        return
 
-                    for item in navigation:
-                        if isinstance(item, dict) and item.get("title") == "Tunneled Mode":
-                            if item.get("href") != href:
-                                item["href"] = href
-                                nav_changed = True
+    with open(RADXA_MDNS_NAV_FILE, "r") as f:
+        navigation = json.load(f)
+    if not isinstance(navigation, list):
+        return
 
-                    if nav_changed:
-                        mdns_write_json(RADXA_MDNS_NAV_FILE, navigation)
-                        print("[API mDNS] navi.json aggiornato: " + href, flush=True)
+    href = "http://%s:8765/go_tunneled" % CREATOR_HOST
+    changed = False
+    for item in navigation:
+        if (isinstance(item, dict) and item.get("title") == "Tunneled Mode"
+                and item.get("href") != href):
+            item["href"] = href
+            changed = True
 
-        if config_changed:
-            print(
-                "[API mDNS] Radxa: %s | online: %s" %
-                (RADXA_HOST, REMOTE_HOST_ONLINE),
-                flush=True
-            )
-
-    except Exception as e:
-        print("[API mDNS] Sincronizzazione non riuscita: %s" % e, flush=True)
+    if changed:
+        mdns_write_json(RADXA_MDNS_NAV_FILE, navigation, 2)
+        mdns_log("navi", "navi.json aggiornato: " + href)
 
 
 def mdns_host_monitor():
     while True:
-        sync_mdns_configuration()
+        # Independent steps: an SBC that is off must not block the Creator one.
+        for key, step in (("sbc-error", sync_radxa_address),
+                          ("soc-error", sync_creator_address)):
+            try:
+                step()
+                MDNS_LAST_STATE.pop(key, None)
+            except Exception as e:
+                mdns_log(key, "Sincronizzazione non riuscita: %s" % e)
         time.sleep(RADXA_MDNS_INTERVAL)
 
 

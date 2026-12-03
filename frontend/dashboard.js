@@ -40,16 +40,40 @@
         parent.appendChild(line);
     };
 
-    const sbcRow = (parent, hostname, ip) => {
+    const addressRow = (parent, kind, hostname, ip, online) => {
         const line = el("div", "oc-row");
+        line.dataset.host = kind;
         const label = el("span", "oc-label");
-        label.appendChild(document.createTextNode("SBC name: "));
+        label.appendChild(document.createTextNode(`${kind} name: `));
         label.appendChild(el("span", "oc-good", hostname));
         label.appendChild(document.createTextNode(" - IP:"));
         line.appendChild(label);
-        line.appendChild(el("span", "oc-value oc-good", ip || "Unavailable"));
+        line.appendChild(el("span", `oc-value oc-${online ? "good" : "bad"}`, ip || "Unavailable"));
         parent.appendChild(line);
     };
+
+    const addressRows = (parent, data) => {
+        const network = data.network || {};
+        addressRow(parent, "SBC", network.radxa_hostname || "opencreatorsbc.local",
+            network.radxa_ip, !!data.external_host?.reachable);
+        addressRow(parent, "SOC", network.creator_hostname || "opencreatorsoc.local",
+            network.creator_ip, !!network.creator_ip);
+    };
+
+    // Updates only the two address rows: a full redraw would drop a running
+    // plugin installation and the update check results.
+    async function refreshAddresses() {
+        try {
+            const response = await fetch(API, { cache: "no-store" });
+            if (!response.ok) return;
+            const fresh = el("div");
+            addressRows(fresh, await response.json());
+            for (const line of Array.from(fresh.children)) {
+                document.querySelector(`.oc-row[data-host="${line.dataset.host}"]`)
+                    ?.replaceWith(line);
+            }
+        } catch (_) {}
+    }
 
     const temperature = value =>
         value && Number.isFinite(value.temperature)
@@ -641,18 +665,7 @@
         content.replaceChildren();
 
         const printer = section(content, "Printer");
-        const network = data.network || {};
-
-        sbcRow(
-            printer,
-            network.radxa_hostname || "opencreatorsbc.local",
-            network.radxa_ip
-        );
-        sbcRow(
-            printer,
-            network.creator_hostname || "opencreatorsoc.local",
-            network.creator_ip
-        );
+        addressRows(printer, data);
 
         row(printer, "Klipper", data.printer.connected
             ? data.printer.state : "Disconnected",
@@ -743,6 +756,6 @@
 
     createPanel();
     refresh();
-    window.setInterval(refresh, 60000);
+    window.setInterval(refreshAddresses, 60000);
 
 })();
