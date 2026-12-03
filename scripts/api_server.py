@@ -16,8 +16,6 @@ import tempfile
 import stat
 import urllib.request
 import socket
-import fcntl
-from contextlib import contextmanager
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -31,11 +29,6 @@ HOST = "0.0.0.0"
 PORT = 8765
 
 API_CONFIG_FILE = "/usr/data/opencreator/api-server.json"
-RADXA_MDNS_HOST = "opencreatorsbc.local"
-CREATOR_MDNS_HOST = "opencreatorsoc.local"
-MDNS_CHECK_INTERVAL = 60
-NAVIGATION_FILE = "/usr/data/opencreator/klipper/config/.theme/navi.json"
-NAVIGATION_LOCK_FILE = NAVIGATION_FILE + ".lock"
 RUNNER_MODE = os.environ.get("OC_RUNNER_MODE", "").strip().lower()
 
 API_CONFIG = {}
@@ -47,70 +40,6 @@ try:
             API_CONFIG = loaded_config
 except Exception as e:
     print("[API] Optional configuration unavailable: %s" % e, flush=True)
-
-def resolve_mdns_ipv4(hostname):
-    """Resolve an mDNS hostname to its current IPv4 address."""
-    try:
-        results = socket.getaddrinfo(hostname, 8765, socket.AF_INET, socket.SOCK_STREAM)
-        for result in results:
-            address = ipaddress.IPv4Address(result[4][0])
-            if not (address.is_loopback or address.is_link_local or address.is_unspecified):
-                return str(address)
-    except (OSError, ValueError):
-        pass
-
-    commands = [
-        ["avahi-resolve-host-name", "-4", hostname],
-        ["/opt/bin/avahi-resolve-host-name", "-4", hostname],
-        ["resolvectl", "query", hostname],
-        ["getent", "ahostsv4", hostname],
-    ]
-    for command in commands:
-        executable = command[0]
-        if os.path.isabs(executable):
-            if not os.access(executable, os.X_OK):
-                continue
-        elif shutil.which(executable) is None:
-            continue
-        try:
-            result = subprocess.run(
-                command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                universal_newlines=True, timeout=4,
-            )
-            if result.returncode != 0:
-                continue
-            for candidate in re.findall(r"(?:\d{1,3}\.){3}\d{1,3}", result.stdout):
-                address = ipaddress.IPv4Address(candidate)
-                if not (address.is_loopback or address.is_link_local or address.is_unspecified):
-                    return str(address)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            continue
-    return None
-
-
-def atomic_write_json(path, data, keep_backup=False):
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    old_info = os.stat(path) if os.path.isfile(path) else None
-    if keep_backup and old_info:
-        backup_path = path + ".bak"
-        if not os.path.exists(backup_path):
-            shutil.copy2(path, backup_path)
-    fd, temporary = tempfile.mkstemp(prefix=".mdns-", suffix=".tmp", dir=directory)
-    try:
-        os.fchmod(fd, stat.S_IMODE(old_info.st_mode) if old_info else 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump(data, output, ensure_ascii=False, indent=2)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        if old_info and os.geteuid() == 0:
-            os.chown(temporary, old_info.st_uid, old_info.st_gid)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
 
 REMOTE_CANDIDATE = API_CONFIG.get("remote_host")
 
@@ -273,159 +202,16 @@ GO = {
     "go_tunneled": {
         "mode": "tunneled",
         "title": "Tunneled",
-        "url": "http://%s/" % RADXA_MDNS_HOST,
-        "probe": "http://%s/" % RADXA_MDNS_HOST,
-    },
-    "go_monitor": {
-        "mode": "tunneled",
-        "title": "Tunneled",
-        "url": "http://%s/" % RADXA_MDNS_HOST,
-        "probe": "http://%s/" % RADXA_MDNS_HOST,
+        "url": "http://%s/" % (RADXA_HOST or CREATOR_HOST),
+        "probe": "http://%s/" % (RADXA_HOST or CREATOR_HOST),
     },
     "go_soc": {
         "mode": "soc",
         "title": "SoC",
-        "url": "http://%s/" % CREATOR_MDNS_HOST,
-        "probe": "http://%s:7125/server/info" % CREATOR_MDNS_HOST,
+        "url": "http://%s/" % CREATOR_HOST,
+        "probe": "http://%s:7125/server/info" % CREATOR_HOST,
     },
 }
-
-
-@contextmanager
-def navigation_file_lock():
-    os.makedirs(os.path.dirname(NAVIGATION_FILE), exist_ok=True)
-    descriptor = os.open(NAVIGATION_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
-    finally:
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
-        os.close(descriptor)
-
-
-def update_navigation_entry(title, href, target="_self", icon=None, position=90):
-    """Idempotently add/update one Mainsail navigation entry."""
-    with navigation_file_lock():
-        return _update_navigation_entry_locked(title, href, target, icon, position)
-
-
-def _update_navigation_entry_locked(title, href, target="_self", icon=None, position=90):
-    try:
-        with open(NAVIGATION_FILE, "r", encoding="utf-8") as source:
-            navigation = json.load(source)
-    except FileNotFoundError:
-        navigation = []
-    if not isinstance(navigation, list):
-        raise ValueError("Navigation JSON must contain a list")
-
-    matches = [i for i, item in enumerate(navigation)
-               if isinstance(item, dict) and item.get("title") == title]
-    changed = False
-    if matches:
-        first = matches[0]
-        updated = dict(navigation[first])
-        if updated.get("href") != href:
-            updated["href"] = href
-            changed = True
-        navigation[first] = updated
-        for index in reversed(matches[1:]):
-            del navigation[index]
-            changed = True
-    else:
-        entry = {"title": title, "href": href, "target": target, "position": position}
-        if icon:
-            entry["icon"] = icon
-        navigation.append(entry)
-        changed = True
-    if changed:
-        atomic_write_json(NAVIGATION_FILE, navigation, keep_backup=True)
-        print("[API] Mainsail navigation updated: %s" % title, flush=True)
-    return changed
-
-
-def remove_navigation_entry(title):
-    with navigation_file_lock():
-        return _remove_navigation_entry_locked(title)
-
-
-def _remove_navigation_entry_locked(title):
-    try:
-        with open(NAVIGATION_FILE, "r", encoding="utf-8") as source:
-            navigation = json.load(source)
-    except FileNotFoundError:
-        return False
-    if not isinstance(navigation, list):
-        raise ValueError("Navigation JSON must contain a list")
-    updated = [item for item in navigation
-               if not (isinstance(item, dict) and item.get("title") == title)]
-    if len(updated) == len(navigation):
-        return False
-    atomic_write_json(NAVIGATION_FILE, updated, keep_backup=True)
-    print("[API] Mainsail navigation entry removed: %s" % title, flush=True)
-    return True
-
-
-def refresh_remote_host():
-    """Refresh the External Host IP from mDNS and persist changes safely."""
-    global RADXA_HOST, RADXA_TOOLCHANGES_URL
-    global RADXA_NOZZLE_HOURS_URL, RADXA_FIRMWARE_RES_URL
-    global REMOTE_HOST_ONLINE, API_CONFIG
-    address = resolve_mdns_ipv4(RADXA_MDNS_HOST)
-    if not address:
-        return False
-    if address == RADXA_HOST:
-        REMOTE_HOST_ONLINE = remote_host_available(timeout=2)
-        return True
-
-    latest = {}
-    try:
-        with open(API_CONFIG_FILE, "r", encoding="utf-8") as source:
-            loaded = json.load(source)
-        if isinstance(loaded, dict):
-            latest = loaded
-    except FileNotFoundError:
-        pass
-    latest["remote_host"] = address
-    atomic_write_json(API_CONFIG_FILE, latest, keep_backup=True)
-    API_CONFIG = latest
-    RADXA_HOST = address
-    RADXA_TOOLCHANGES_URL = "http://%s:8765/api/toolchanges" % address
-    RADXA_NOZZLE_HOURS_URL = "http://%s:8765/api/nozzle_hours" % address
-    RADXA_FIRMWARE_RES_URL = "http://%s:8765/api/firmware_res" % address
-    REMOTE_HOST_ONLINE = remote_host_available(timeout=2)
-    print("[API] mDNS External Host: %s -> %s" % (RADXA_MDNS_HOST, address), flush=True)
-    return True
-
-
-def remote_host_monitor():
-    # Wait 60 seconds before the first mDNS and navigation check.
-    time.sleep(MDNS_CHECK_INTERVAL)
-
-    # First check: refresh the remote IP.
-    try:
-        refresh_remote_host()
-    except Exception as exc:
-        print("[API] Initial mDNS refresh failed: %s" % exc, flush=True)
-
-    # First check only: ensure the Tunneled Mode navigation entry.
-    try:
-        update_navigation_entry(
-            "Tunneled Mode",
-            "http://%s:8765/go_tunneled" % CREATOR_MDNS_HOST,
-            target="_self",
-            icon="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z",
-            position=90,
-        )
-    except Exception as exc:
-        print("[API] Initial navigation update failed: %s" % exc, flush=True)
-
-    # Subsequent checks: refresh only the remote IP.
-    while True:
-        time.sleep(MDNS_CHECK_INTERVAL)
-        try:
-            refresh_remote_host()
-        except Exception as exc:
-            print("[API] mDNS refresh failed: %s" % exc, flush=True)
 
 
 WAIT_PAGE = """<!doctype html>
@@ -1386,17 +1172,7 @@ def collect_dashboard():
         "bed": dashboard_temperature(status, ("heater_bed",))
     }
 
-    sbc_reachable = remote_host_available(timeout=1) if RADXA_HOST else False
-    soc_ip = get_creator_ip()
-
     return {
-        "hosts": {
-            "sbc": {"name": "opencreatorsbc", "ip": RADXA_HOST,
-                    "reachable": sbc_reachable},
-            "soc": {"name": "opencreatorsoc",
-                    "ip": None if soc_ip.startswith("127.") else soc_ip,
-                    "reachable": True}
-        },
         "printer": {
             "connected": printer_connected,
             "state": webhooks.get("state", "Disconnected"),
@@ -1409,7 +1185,9 @@ def collect_dashboard():
         "soc": {"mode": mode},
         "external_host": {
             "configured": bool(RADXA_HOST),
-            "reachable": sbc_reachable
+            "reachable": (
+                remote_host_available(timeout=1) if RADXA_HOST else False
+            )
         },
         "temperatures": temperatures,
         "mcus": mcus,
@@ -1925,20 +1703,6 @@ class APIHandler(BaseHTTPRequestHandler):
 
         path = urlparse(self.path).path.rstrip("/")
 
-        if path == "/api/navigation/soc-mode":
-            try:
-                changed = update_navigation_entry(
-                    "SoC Mode",
-                    "http://%s:8765/go_soc" % CREATOR_MDNS_HOST,
-                    target="_self",
-                    icon="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z",
-                    position=90,
-                )
-                self.send_json(200, {"success": True, "changed": changed})
-            except Exception as exc:
-                self.send_json(500, {"success": False, "error": str(exc)})
-            return
-
         install_match = re.fullmatch(
             r"/api/plugins/([a-zA-Z0-9_.-]+)/install", path
         )
@@ -2099,19 +1863,6 @@ class APIHandler(BaseHTTPRequestHandler):
             "error": "Endpoint not found"
         })
 
-    def do_DELETE(self):
-        if not self.check_access():
-            return
-        path = urlparse(self.path).path.rstrip("/")
-        if path != "/api/navigation/soc-mode":
-            self.send_json(404, {"success": False, "error": "Endpoint not found"})
-            return
-        try:
-            changed = remove_navigation_entry("SoC Mode")
-            self.send_json(200, {"success": True, "changed": changed})
-        except Exception as exc:
-            self.send_json(500, {"success": False, "error": str(exc)})
-
     # --------------------------------------------------------
     # ACTION HANDLERS
     # --------------------------------------------------------
@@ -2184,7 +1935,7 @@ if __name__ == "__main__":
     print("Denied networks:", DENIED_NETWORKS)
     print("Mode:", get_mode())
 
-    threading.Thread(target=remote_host_monitor, name="mdns-external-host", daemon=True).start()
+
 
     server = ThreadingHTTPServer(
         (HOST, PORT),
