@@ -110,6 +110,112 @@ MAX_TOOLCHANGES_SIZE = 4096
 NOZZLE_HOURS_FILE = "/usr/data/opencreator/klipper/config/c5_misc_variables.cfg"
 RADXA_NOZZLE_HOURS_URL = ("http://%s:8765/api/nozzle_hours" % RADXA_HOST) if RADXA_HOST else None
 RADXA_FIRMWARE_RES_URL = ("http://%s:8765/api/firmware_res" % RADXA_HOST) if RADXA_HOST else None
+
+# CREATOR5_RADXA_MDNS_SYNC
+RADXA_MDNS_HOSTNAME = "opencreatorsbc.local"
+CREATOR_MDNS_HOSTNAME = "opencreatorsoc.local"
+RADXA_MDNS_INTERVAL = 60
+RADXA_MDNS_NAV_FILE = "/usr/data/opencreator/klipper/config/.theme/navi.json"
+
+
+def mdns_write_json(path, data):
+    directory = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(prefix=".mdns-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=4)
+            f.write("\n")
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def sync_mdns_configuration():
+    global API_CONFIG, REMOTE_CANDIDATE, RADXA_HOST
+    global SYNC_FIRMWARE_RES, RADXA_TOOLCHANGES_URL
+    global RADXA_NOZZLE_HOURS_URL, RADXA_FIRMWARE_RES_URL
+    global REMOTE_HOST_ONLINE, CREATOR_HOST
+
+    try:
+        radxa_ip = str(ipaddress.IPv4Address(
+            socket.gethostbyname(RADXA_MDNS_HOSTNAME)
+        ))
+
+        address = ipaddress.IPv4Address(radxa_ip)
+        if address.is_loopback or address.is_unspecified or address.is_link_local or address.is_multicast:
+            raise ValueError("Indirizzo mDNS non valido: " + radxa_ip)
+
+        with open(API_CONFIG_FILE, "r") as f:
+            raw = f.read()
+
+        normalized = re.sub(r",(\s*[}\]])", r"\1", raw)
+        config = json.loads(normalized)
+
+        if not isinstance(config, dict):
+            raise ValueError("api-server.json non valido")
+
+        config_changed = (
+            config.get("remote_host") != radxa_ip
+            or normalized != raw
+        )
+        config["remote_host"] = radxa_ip
+
+        if config_changed:
+            mdns_write_json(API_CONFIG_FILE, config)
+            print("[API mDNS] api-server.json aggiornato: " + radxa_ip, flush=True)
+
+        API_CONFIG = config
+        REMOTE_CANDIDATE = radxa_ip
+        RADXA_HOST = radxa_ip
+        SYNC_FIRMWARE_RES = config.get("sync_firmware_res", False) is True
+
+        RADXA_TOOLCHANGES_URL = "http://%s:8765/api/toolchanges" % radxa_ip
+        RADXA_NOZZLE_HOURS_URL = "http://%s:8765/api/nozzle_hours" % radxa_ip
+        RADXA_FIRMWARE_RES_URL = "http://%s:8765/api/firmware_res" % radxa_ip
+
+        REMOTE_HOST_ONLINE = remote_host_available()
+        CREATOR_HOST = get_creator_ip()
+
+        if CREATOR_HOST:
+            if os.path.isfile(RADXA_MDNS_NAV_FILE):
+                with open(RADXA_MDNS_NAV_FILE, "r") as f:
+                    navigation = json.load(f)
+
+                if isinstance(navigation, list):
+                    href = "http://%s:8765/go_tunneled" % CREATOR_HOST
+                    nav_changed = False
+
+                    for item in navigation:
+                        if isinstance(item, dict) and item.get("title") == "Tunneled Mode":
+                            if item.get("href") != href:
+                                item["href"] = href
+                                nav_changed = True
+
+                    if nav_changed:
+                        mdns_write_json(RADXA_MDNS_NAV_FILE, navigation)
+                        print("[API mDNS] navi.json aggiornato: " + href, flush=True)
+
+        if config_changed:
+            print(
+                "[API mDNS] Radxa: %s | online: %s" %
+                (RADXA_HOST, REMOTE_HOST_ONLINE),
+                flush=True
+            )
+
+    except Exception as e:
+        print("[API mDNS] Sincronizzazione non riuscita: %s" % e, flush=True)
+
+
+def mdns_host_monitor():
+    while True:
+        sync_mdns_configuration()
+        time.sleep(RADXA_MDNS_INTERVAL)
+
+
 FIRMWARE_RES_FILES = ("extruder.json", "zoffset.json")
 FIRMWARE_RES_TIMEOUT = 15
 MAX_FIRMWARE_RES_SIZE = 1024 * 1024
@@ -1173,6 +1279,12 @@ def collect_dashboard():
     }
 
     return {
+        "network": {
+            "radxa_hostname": RADXA_MDNS_HOSTNAME,
+            "radxa_ip": RADXA_HOST,
+            "creator_hostname": CREATOR_MDNS_HOSTNAME,
+            "creator_ip": CREATOR_HOST
+        },
         "printer": {
             "connected": printer_connected,
             "state": webhooks.get("state", "Disconnected"),
@@ -1936,6 +2048,12 @@ if __name__ == "__main__":
     print("Mode:", get_mode())
 
 
+
+    threading.Thread(
+        target=mdns_host_monitor,
+        name="radxa-mdns-monitor",
+        daemon=True
+    ).start()
 
     server = ThreadingHTTPServer(
         (HOST, PORT),

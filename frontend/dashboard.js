@@ -40,6 +40,17 @@
         parent.appendChild(line);
     };
 
+    const sbcRow = (parent, hostname, ip) => {
+        const line = el("div", "oc-row");
+        const label = el("span", "oc-label");
+        label.appendChild(document.createTextNode("SBC name: "));
+        label.appendChild(el("span", "oc-good", hostname));
+        label.appendChild(document.createTextNode(" - IP:"));
+        line.appendChild(label);
+        line.appendChild(el("span", "oc-value oc-good", ip || "Unavailable"));
+        parent.appendChild(line);
+    };
+
     const temperature = value =>
         value && Number.isFinite(value.temperature)
             ? `${value.temperature.toFixed(1)} °C`
@@ -630,6 +641,19 @@
         content.replaceChildren();
 
         const printer = section(content, "Printer");
+        const network = data.network || {};
+
+        sbcRow(
+            printer,
+            network.radxa_hostname || "opencreatorsbc.local",
+            network.radxa_ip
+        );
+        sbcRow(
+            printer,
+            network.creator_hostname || "opencreatorsoc.local",
+            network.creator_ip
+        );
+
         row(printer, "Klipper", data.printer.connected
             ? data.printer.state : "Disconnected",
             data.printer.connected ? "good" : "bad");
@@ -719,5 +743,6 @@
 
     createPanel();
     refresh();
+    window.setInterval(refresh, 60000);
 
 })();
