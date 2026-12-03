@@ -90,12 +90,11 @@ Example:
 
 ```json
 {
-    "remote_host": "192.168.1.197",
     "sync_firmware_res": true
 }
 ```
 
-- `remote_host`: IP address of the remote Linux host. Remote integration is unavailable when no host is configured or reachable.
+- `remote_host`: current IPv4 address resolved from `opencreatorsbc.local`. The API Server maintains this value automatically every 60 seconds; the last valid address is retained if mDNS is temporarily unavailable.
 - `sync_firmware_res`: enables or disables firmware calibration synchronization.
 
 The remote host is optional. Its absence does not disable the local API Server.
@@ -173,6 +172,7 @@ The dashboard and API endpoints share the same server and process.
 The API Server exposes mode-switching endpoints:
 
 - `GET /go_tunneled`
+- `GET /go_monitor` (dashboard button; same wait-and-redirect flow as Tunneled mode)
 - `GET /go_soc`
 - `POST /api/mode/tunneled`
 - `POST /api/mode/soc`
@@ -320,6 +320,7 @@ Supported calibration resources include:
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/go_tunneled` | Initiate Tunneled mode transition |
+| GET | `/go_monitor` | Open the Tunneled/Monitor waiting page and redirect |
 | GET | `/go_soc` | Initiate SoC mode transition |
 | POST | `/api/mode/tunneled` | Request Tunneled mode |
 | POST | `/api/mode/soc` | Request SoC mode |
@@ -422,3 +423,7 @@ POST /api/firmware_res
 ## License
 
 See the repository license.
+
+## mDNS host discovery
+
+The API Server resolves `opencreatorsbc.local` every 60 seconds and updates `api-server.json` only when its IPv4 address changes. The last valid address is retained while mDNS is unavailable. Mainsail mode links use the stable Creator 5 hostname `opencreatorsoc.local`.

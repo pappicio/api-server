@@ -20,21 +20,7 @@ PORT = 8765
 
 MOONRAKER = "http://127.0.0.1:7125"
 SOC_MONITOR = "http://127.0.0.1:8765"
-def load_creator_api():
-    config_path = BASE_DIR / "config.json"
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8"))
-        creator_ip = str(
-            __import__("ipaddress").IPv4Address(config["creator_ip"])
-        )
-        return f"http://{creator_ip}:8765"
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise RuntimeError(
-            f"Unable to load Creator API address from {config_path}: {exc}"
-        ) from exc
-
-
-CREATOR_API = load_creator_api()
+CREATOR_API = "http://opencreatorsoc.local:8765"
 
 OBJECTS = [
     "webhooks", "print_stats", "extruder", "heater_bed", "toolhead",
