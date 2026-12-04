@@ -41,6 +41,46 @@ try:
 except Exception as e:
     print("[API] Optional configuration unavailable: %s" % e, flush=True)
 
+AVAHI_RESOLVER = "/opt/bin/avahi-resolve-host-name"
+MDNS_LAST_STATE = {}
+
+
+def mdns_log(key, message):
+    """Log only when the message for this key changes (no spam every minute)."""
+    if MDNS_LAST_STATE.get(key) != message:
+        MDNS_LAST_STATE[key] = message
+        print("[API mDNS] " + message, flush=True)
+
+
+def resolve_mdns(host):
+    """IPv4 of a name or address, or None.
+
+    The Creator libc cannot resolve .local names: ask Avahi first.
+    """
+    try:
+        return str(ipaddress.IPv4Address(host))
+    except ValueError:
+        pass
+    address = None
+    try:
+        result = subprocess.run(
+            [AVAHI_RESOLVER, "-4", host], stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10)
+        parts = result.stdout.split()
+        if result.returncode == 0 and len(parts) >= 2:
+            address = parts[1]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        address = ipaddress.IPv4Address(address or socket.gethostbyname(host))
+    except (OSError, ValueError):
+        return None
+    if (address.is_loopback or address.is_unspecified
+            or address.is_link_local or address.is_multicast):
+        return None
+    return str(address)
+
+
 REMOTE_CANDIDATE = API_CONFIG.get("remote_host")
 
 if RUNNER_MODE == "tunneled":
@@ -48,12 +88,11 @@ if RUNNER_MODE == "tunneled":
     if runner_host:
         REMOTE_CANDIDATE = runner_host
 
-RADXA_HOST = None
-if REMOTE_CANDIDATE:
-    try:
-        RADXA_HOST = str(ipaddress.IPv4Address(REMOTE_CANDIDATE))
-    except (ValueError, ipaddress.AddressValueError):
-        RADXA_HOST = None
+# RADXA_PUBLIC: what is written in files and links (name, or address).
+# RADXA_HOST: its current IPv4, used for the connections made from here.
+RADXA_PUBLIC = str(REMOTE_CANDIDATE or "").strip() or None
+RADXA_HOST = resolve_mdns(RADXA_PUBLIC) if RADXA_PUBLIC else None
+CREATOR_PUBLIC = None
 
 SYNC_FIRMWARE_RES = API_CONFIG.get("sync_firmware_res", False) is True
 
@@ -118,35 +157,6 @@ RADXA_MDNS_INTERVAL = 60
 RADXA_MDNS_NAV_FILE = "/usr/data/opencreator/klipper/config/.theme/navi.json"
 
 
-AVAHI_RESOLVER = "/opt/bin/avahi-resolve-host-name"
-MDNS_LAST_STATE = {}
-
-
-def mdns_log(key, message):
-    """Log only when the message for this key changes (no spam every minute)."""
-    if MDNS_LAST_STATE.get(key) != message:
-        MDNS_LAST_STATE[key] = message
-        print("[API mDNS] " + message, flush=True)
-
-
-def resolve_mdns(hostname):
-    """IPv4 of a .local name. The Creator libc cannot resolve mDNS itself."""
-    try:
-        result = subprocess.run(
-            [AVAHI_RESOLVER, "-4", hostname], stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10)
-        parts = result.stdout.split()
-        if result.returncode != 0 or len(parts) < 2:
-            return None
-        address = ipaddress.IPv4Address(parts[1])
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    if (address.is_loopback or address.is_unspecified
-            or address.is_link_local or address.is_multicast):
-        return None
-    return str(address)
-
-
 def mdns_write_json(path, data, indent=4):
     """Atomic write that keeps the permissions and owner of the file."""
     try:
@@ -172,15 +182,9 @@ def mdns_write_json(path, data, indent=4):
 
 
 def sync_radxa_address():
-    global API_CONFIG, REMOTE_CANDIDATE, RADXA_HOST, SYNC_FIRMWARE_RES
-    global RADXA_TOOLCHANGES_URL, RADXA_NOZZLE_HOURS_URL
-    global RADXA_FIRMWARE_RES_URL
-
-    radxa_ip = resolve_mdns(RADXA_MDNS_HOSTNAME)
-    if not radxa_ip:
-        # SBC off: keep the last known address.
-        mdns_log("radxa", RADXA_MDNS_HOSTNAME + " non risponde")
-        return
+    global API_CONFIG, REMOTE_CANDIDATE, RADXA_HOST, RADXA_PUBLIC
+    global SYNC_FIRMWARE_RES, RADXA_TOOLCHANGES_URL
+    global RADXA_NOZZLE_HOURS_URL, RADXA_FIRMWARE_RES_URL
 
     try:
         with open(API_CONFIG_FILE, "r") as f:
@@ -194,33 +198,53 @@ def sync_radxa_address():
     if not isinstance(config, dict):
         raise ValueError("api-server.json non valido")
 
-    if config.get("remote_host") != radxa_ip or normalized != raw:
-        config["remote_host"] = radxa_ip
+    # The standard SBC name wins; otherwise keep what was configured.
+    name = RADXA_MDNS_HOSTNAME
+    radxa_ip = resolve_mdns(name)
+    if not radxa_ip:
+        name = str(config.get("remote_host") or "").strip()
+        radxa_ip = resolve_mdns(name) if name else None
+    if not radxa_ip:
+        # SBC off: keep the last known address.
+        mdns_log("radxa", RADXA_MDNS_HOSTNAME + " non risponde")
+        return
+
+    if config.get("remote_host") != name or normalized != raw:
+        config["remote_host"] = name
         mdns_write_json(API_CONFIG_FILE, config)
 
     API_CONFIG = config
-    REMOTE_CANDIDATE = radxa_ip
+    REMOTE_CANDIDATE = name
+    RADXA_PUBLIC = name
     RADXA_HOST = radxa_ip
     SYNC_FIRMWARE_RES = config.get("sync_firmware_res", False) is True
     RADXA_TOOLCHANGES_URL = "http://%s:8765/api/toolchanges" % radxa_ip
     RADXA_NOZZLE_HOURS_URL = "http://%s:8765/api/nozzle_hours" % radxa_ip
     RADXA_FIRMWARE_RES_URL = "http://%s:8765/api/firmware_res" % radxa_ip
-    mdns_log("radxa", "SBC: " + radxa_ip)
+    mdns_log("radxa", "SBC: %s (%s)" % (name, radxa_ip))
 
 
 def sync_creator_address():
-    """Own address, mode switch links and the Mainsail menu entry."""
-    global CREATOR_HOST
+    """Mode switch links and the Mainsail menu entry (opened by browsers)."""
+    global CREATOR_HOST, CREATOR_PUBLIC
 
     CREATOR_HOST = get_creator_ip()
-    ready = not CREATOR_HOST.startswith("127.")
+    if CREATOR_PUBLIC != CREATOR_MDNS_HOSTNAME:
+        if resolve_mdns(CREATOR_MDNS_HOSTNAME):
+            CREATOR_PUBLIC = CREATOR_MDNS_HOSTNAME
+        elif not CREATOR_HOST.startswith("127."):
+            # No mDNS on this printer: fall back to the address.
+            CREATOR_PUBLIC = CREATOR_HOST
+        else:
+            return
 
-    remote = "http://%s/" % (RADXA_HOST or CREATOR_HOST)
+    # Probe URLs are fetched by the browser too (waiting page).
+    remote = "http://%s/" % (RADXA_PUBLIC or CREATOR_PUBLIC)
     GO["go_tunneled"].update(url=remote, probe=remote)
-    GO["go_soc"].update(url="http://%s/" % CREATOR_HOST,
-                        probe="http://%s:7125/server/info" % CREATOR_HOST)
+    GO["go_soc"].update(url="http://%s/" % CREATOR_PUBLIC,
+                        probe="http://%s:7125/server/info" % CREATOR_PUBLIC)
 
-    if not ready or not os.path.isfile(RADXA_MDNS_NAV_FILE):
+    if not os.path.isfile(RADXA_MDNS_NAV_FILE):
         return
 
     with open(RADXA_MDNS_NAV_FILE, "r") as f:
@@ -228,7 +252,7 @@ def sync_creator_address():
     if not isinstance(navigation, list):
         return
 
-    href = "http://%s:8765/go_tunneled" % CREATOR_HOST
+    href = "http://%s:8765/go_tunneled" % CREATOR_PUBLIC
     changed = False
     for item in navigation:
         if (isinstance(item, dict) and item.get("title") == "Tunneled Mode"
@@ -1716,8 +1740,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 "configured": bool(RADXA_HOST),
                 "available": bool(available),
                 "url": (
-                    "http://%s:8765/" % RADXA_HOST
-                    if RADXA_HOST else None
+                    "http://%s:8765/" % RADXA_PUBLIC
+                    if RADXA_PUBLIC else None
                 )
             })
 

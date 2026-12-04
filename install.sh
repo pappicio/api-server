@@ -58,7 +58,7 @@ except Exception:
 # Ask for initial settings only during a fresh interactive installation.
 if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$REMOTE_HOST" ]; then
     if ( : </dev/tty ) 2>/dev/null; then
-        printf "[API Server] Remote Host IPv4 address (leave empty for local-only mode): " > /dev/tty
+        printf "[API Server] Remote Host name or IPv4 (e.g. opencreatorsbc.local; leave empty for local-only mode): " > /dev/tty
         read -r REMOTE_HOST < /dev/tty || REMOTE_HOST=""
     else
         echo "[API Server] No terminal available. Continuing in local-only mode."
@@ -92,6 +92,12 @@ if [ -z "$CREATOR_HOST" ]; then
         sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)"
 fi
 
+# Links use the mDNS name when this printer publishes it.
+if /opt/bin/avahi-resolve-host-name -4 opencreatorsoc.local 2>/dev/null |
+    grep -q "opencreatorsoc"; then
+    CREATOR_HOST="opencreatorsoc.local"
+fi
+
 REMOTE_HOST="$REMOTE_HOST" \
 CREATOR_HOST="$CREATOR_HOST" \
 SYNC_VALUE="$SYNC_VALUE" \
@@ -114,6 +120,17 @@ remote = os.environ.get("REMOTE_HOST", "").strip()
 creator = os.environ.get("CREATOR_HOST", "").strip()
 sync_value = os.environ.get("SYNC_VALUE", "").strip().lower()
 
+def valid_host(value):
+    """IPv4 address or host name."""
+    if re.fullmatch(r"[0-9.]+", value):
+        try:
+            return str(ipaddress.IPv4Address(value))
+        except ValueError:
+            return None
+    if re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*", value):
+        return value
+    return None
+
 def backup(path):
     if os.path.isfile(path):
         suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -133,10 +150,9 @@ if not isinstance(config, dict):
 changed = False
 
 if remote:
-    try:
-        remote = str(ipaddress.IPv4Address(remote))
-    except ValueError:
-        raise SystemExit("[API Server] ERROR: Invalid Remote Host IPv4 address.")
+    remote = valid_host(remote)
+    if not remote:
+        raise SystemExit("[API Server] ERROR: Invalid Remote Host name or address.")
 
     if config.get("remote_host") != remote:
         config["remote_host"] = remote
@@ -194,10 +210,9 @@ else:
 
 # Configure Mainsail navigation when the Creator IP is available.
 if creator:
-    try:
-        creator = str(ipaddress.IPv4Address(creator))
-    except ValueError:
-        raise SystemExit("[API Server] ERROR: Invalid Creator IPv4 address.")
+    creator = valid_host(creator)
+    if not creator:
+        raise SystemExit("[API Server] ERROR: Invalid Creator name or address.")
 
     try:
         with open(navi_path) as f:
