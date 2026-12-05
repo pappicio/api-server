@@ -137,13 +137,13 @@ def collect_dashboard():
         })
 
     mode = creator.get("mode")
-    if mode not in ("stock", "tunneled"):
+    if mode not in ("soc", "tunneled"):
         mode = None
 
     soc = {
         "mode": (
             "tunneled" if soc_mode == "on"
-            else "stock" if soc_mode == "off"
+            else "soc" if soc_mode == "off"
             else None
         ),
         "reachable": soc_mode is not None,
