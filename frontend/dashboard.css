@@ -440,3 +440,28 @@ body {
     border-color: #93c5fd;
     color: #93c5fd;
 }
+
+/* Plugin cards, same shape as OpenCreator Commander (information only) */
+#oc-plugins { display: block !important; }
+.oc-pl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 14px; }
+.oc-pl-button { padding: 9px 14px; border: 1px solid #2d3745; border-radius: 6px; background: #1f2733; color: #e5e7eb; font: inherit; cursor: pointer; }
+.oc-pl-button.primary { background: #3487e8; border-color: #3487e8; color: #fff; }
+.oc-pl-button:disabled { opacity: .6; cursor: wait; }
+.oc-pl-message { color: #94a3b8; }
+.oc-pl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.oc-pl-tile { display: flex; flex-direction: column; align-items: center; padding: 12px; border: 1px solid #2d3745; border-radius: 6px; background: #1f2733; color: #e5e7eb; font: inherit; cursor: pointer; }
+.oc-pl-tile strong { font-size: 26px; }
+.oc-pl-tile small { color: #94a3b8; font-size: 13px; }
+.oc-pl-tile.active { border-color: #3487e8; }
+.oc-pl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.oc-pl-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid #2d3745; border-radius: 10px; background: #1a2029; }
+.oc-pl-card h4 { margin: 0; font-size: 20px; color: #f1f5f9; }
+.oc-pl-card p { margin: 0; }
+.oc-pl-card p, .oc-pl-card small { color: #94a3b8; font-size: 14px; overflow-wrap: anywhere; }
+.oc-pl-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-pl-badge { padding: 2px 8px; border: 1px solid currentColor; border-radius: 99px; font-size: 12px; }
+.oc-pl-badge.green { color: #4ade80; }
+.oc-pl-badge.red { color: #f87171; }
+.oc-pl-badge.blue { color: #60a5fa; }
+.oc-pl-badge.orange { color: #ffb15c; }
+.oc-pl-badge.gray { color: #94a3b8; }

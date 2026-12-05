@@ -15,6 +15,7 @@ import shutil
 import tempfile
 import stat
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 import socket
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1243,7 +1244,6 @@ DASHBOARD_DIR = "/usr/data/opencreator/plugins/api-server/frontend"
 PLUGIN_DIR = "/usr/data/opencreator/plugins"
 PLUGIN_CATALOG_FILE = "/usr/data/opencreator/plugin-manager/catalog.json"
 PLUGIN_MANAGER_EXECUTABLE = "/usr/data/opencreator/plugin-manager/oc-plugin"
-PLUGIN_INSTALL_LOCK = threading.Lock()
 MOONRAKER_URL = "http://127.0.0.1:7125"
 GIT_EXECUTABLE = "/opt/bin/git"
 
@@ -1454,6 +1454,99 @@ def collect_plugins():
         if v.get("url") and not os.path.isdir(os.path.join(PLUGIN_DIR, k))
     ]
     return {"success": True, "plugins": plugins, "available": available}
+
+
+def collect_plugin_report(check=False):
+    """Read-only data for the plugin cards (same fields as OpenCreator Commander).
+
+    With check=True each repository is compared with its origin (git ls-remote).
+    """
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0",
+               PATH="/opt/bin:/opt/sbin:" + os.environ.get("PATH", "/usr/bin:/bin"))
+
+    def run(command):
+        try:
+            return subprocess.check_output(
+                command, env=env, stderr=subprocess.DEVNULL, timeout=20
+            ).decode("utf-8", "replace").strip()
+        except Exception:
+            return ""
+
+    def clean(url):
+        return re.sub(r"//[^/@]+@", "//", url)
+
+    def norm(url):
+        url = clean(url).lower().rstrip("/")
+        return url[:-4] if url.endswith(".git") else url
+
+    catalog = load_plugin_catalog()
+    states = {}
+    for line in run([PLUGIN_MANAGER_EXECUTABLE, "list"]).splitlines():
+        words = line.split()
+        if len(words) > 2:
+            states[words[0]] = "BROKEN" if words[1] == "BROKEN" else words[2]
+
+    def info(name):
+        directory = os.path.join(PLUGIN_DIR, name)
+        manifest = read_plugin_manifest(directory)
+        plugin_id = str(manifest.get("id") or name)
+        entry = catalog.get(plugin_id, {})
+        git = ["git", "--no-optional-locks", "-C", directory]
+        repo = os.path.exists(os.path.join(directory, ".git"))
+        url = run(git + ["remote", "get-url", "origin"]) if repo else ""
+        head = run(git + ["rev-parse", "HEAD"]) if repo else ""
+        update = None
+        if check:
+            update = "unknown"
+            branch = run(git + ["rev-parse", "--abbrev-ref", "HEAD"]) if url else ""
+            out = run(git + ["ls-remote", "origin", "refs/heads/" + branch]) if branch else ""
+            if out and head:
+                remote = out.split()[0]
+                if remote == head:
+                    update = "ok"
+                elif remote in run(git + ["rev-list", "HEAD"]).split():
+                    update = "ahead"
+                else:
+                    update = "update"
+        return {
+            "id": plugin_id,
+            "name": manifest.get("name") or entry.get("name") or plugin_id,
+            "version": manifest.get("version", "?"),
+            "description": manifest.get("description") or entry.get("description", ""),
+            "installed": True,
+            "state": states.get(plugin_id, "?"),
+            "catalog": plugin_id in catalog,
+            "url": clean(url),
+            "commit": head[:7],
+            "update": update,
+            "otherOrigin": bool(entry.get("url") and url and norm(url) != norm(entry["url"])),
+            "dirty": bool(repo and run(git + ["status", "--porcelain", "--untracked-files=no"])),
+        }
+
+    try:
+        names = sorted(
+            name for name in os.listdir(PLUGIN_DIR)
+            if not name.startswith(".") and os.path.isdir(os.path.join(PLUGIN_DIR, name))
+        )
+    except OSError:
+        names = []
+
+    with ThreadPoolExecutor(4) as pool:
+        plugins = list(pool.map(info, names))
+
+    installed = {plugin["id"] for plugin in plugins}
+    for plugin_id, entry in sorted(catalog.items()):
+        if plugin_id not in installed:
+            plugins.append({
+                "id": plugin_id,
+                "name": entry.get("name", plugin_id),
+                "description": entry.get("description", ""),
+                "installed": False,
+                "catalog": True,
+                "url": clean(entry.get("url", "")),
+            })
+
+    return {"success": True, "checked": check, "catalogOk": bool(catalog), "plugins": plugins}
 
 
 def normalize_repository_url(value):
@@ -1724,6 +1817,14 @@ class APIHandler(BaseHTTPRequestHandler):
             self.send_json(200, collect_plugins())
             return
 
+        if path == "/api/plugins/report":
+            check = "check=1" in urlparse(self.path).query.split("&")
+            try:
+                self.send_json(200, collect_plugin_report(check))
+            except Exception as error:
+                self.send_json(500, {"success": False, "error": str(error)})
+            return
+
         # One-click mode switch + wait page + redirect
         action = path.strip("/")
 
@@ -1900,38 +2001,6 @@ class APIHandler(BaseHTTPRequestHandler):
             return
 
         path = urlparse(self.path).path.rstrip("/")
-
-        install_match = re.fullmatch(
-            r"/api/plugins/([a-zA-Z0-9_.-]+)/install", path
-        )
-        if install_match:
-            pid = install_match.group(1)
-            item = load_plugin_catalog().get(pid)
-            if not item or not item.get("url"):
-                self.send_json(404, {"success": False, "error": "Unknown plugin"})
-                return
-            if os.path.isdir(os.path.join(PLUGIN_DIR, pid)):
-                self.send_json(409, {"success": False, "error": "Already installed"})
-                return
-            if not PLUGIN_INSTALL_LOCK.acquire(False):
-                self.send_json(409, {"success": False, "error": "Installation already running"})
-                return
-            try:
-                result = subprocess.run(
-                    [PLUGIN_MANAGER_EXECUTABLE, "install", item["url"]],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    universal_newlines=True, timeout=1800
-                )
-                output = (result.stdout or "")[-8000:]
-                self.send_json(200 if result.returncode == 0 else 500, {
-                    "success": result.returncode == 0, "plugin_id": pid,
-                    "output": output, "error": "" if result.returncode == 0 else output
-                })
-            except Exception as e:
-                self.send_json(500, {"success": False, "error": str(e)})
-            finally:
-                PLUGIN_INSTALL_LOCK.release()
-            return
 
         plugin_match = re.fullmatch(
             r"/api/plugins/([a-zA-Z0-9_.-]+)/check-updates", path

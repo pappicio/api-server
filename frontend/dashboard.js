@@ -4,6 +4,7 @@
 
     const API = new URL("/api/dashboard", document.currentScript.src).href;
     const PLUGINS_API = new URL("/api/plugins", document.currentScript.src).href;
+    const REPORT_API = new URL("/api/plugins/report", document.currentScript.src).href;
     const SYNC_API = new URL("/api/synchronization", document.currentScript.src).href;
     let panel;
     let refreshTimer;
@@ -60,8 +61,7 @@
             network.creator_ip, !!network.creator_ip);
     };
 
-    // Updates only the two address rows: a full redraw would drop a running
-    // plugin installation and the update check results.
+    // Updates only the two address rows, without redrawing the page.
     async function refreshAddresses() {
         try {
             const response = await fetch(API, { cache: "no-store" });
@@ -111,239 +111,109 @@
         parent.appendChild(bar);
     }
 
-    function renderPlugins(parent, data) {
-        const previous = document.getElementById("oc-plugins");
-        if (previous) previous.remove();
+    const FILTERS = [
+        ["all", "All", () => true],
+        ["inst", "Installed", p => p.installed],
+        ["upd", "To update", p => p.update === "update"],
+        ["out", "Not in catalog", p => p.installed && !p.catalog],
+        ["avail", "Available", p => !p.installed],
+        ["broken", "Broken", p => p.state === "BROKEN"]
+    ];
+    let report = null;
+    let reportFilter = "all";
+    let reportMessage = "";
+    let reportBusy = false;
 
-        const block = section(parent, "Community Projects");
-        block.id = "oc-plugins";
+    function drawPlugins() {
+        const block = document.getElementById("oc-plugins");
+        if (!block) return;
+        block.replaceChildren(el("h3", "", "Community Projects"));
 
-        const message = el("p", "oc-project-empty", "");
-        block.appendChild(message);
-
-        if (data?.error) {
-            message.textContent = data.error;
-            return;
+        const bar = el("div", "oc-pl-bar");
+        for (const [label, check] of [["↻ Reload", false], ["Check for updates", true]]) {
+            const button = el("button", check ? "oc-pl-button primary" : "oc-pl-button", label);
+            button.type = "button";
+            button.disabled = reportBusy;
+            button.addEventListener("click", () => loadReport(check));
+            bar.appendChild(button);
         }
+        bar.appendChild(el("span", "oc-pl-message", reportMessage));
+        block.appendChild(bar);
+        if (!report) return;
 
-        const plugins = data?.plugins || [];
-        const available = data?.available || [];
-
-        if (!plugins.length && !available.length) {
-            message.textContent = "No plugins detected.";
-            return;
-        }
-
-        message.textContent =
-            `${plugins.length} installed plugin(s) · ${available.length} available.`;
-
-        for (const plugin of plugins) {
-            const card = el("article", "oc-project-card");
-            const heading = el("div", "oc-project-heading");
-
-            heading.appendChild(el("strong", "oc-project-name", plugin.name || plugin.id));
-
-            const status = el(
-                "span",
-                "oc-project-status",
-                plugin.trackable ? "Not checked" : "Not trackable"
-            );
-            heading.appendChild(status);
-            card.appendChild(heading);
-
-            if (plugin.description) {
-                card.appendChild(el("p", "oc-project-description", plugin.description));
-            }
-
-            const details = [];
-            if (plugin.author) details.push(`By ${plugin.author}`);
-            if (plugin.official) details.push("Official");
-            if (plugin.repository) details.push(plugin.repository);
-            if (details.length) {
-                card.appendChild(el("div", "oc-project-meta", details.join(" · ")));
-            }
-
-            if (plugin.note) {
-                card.appendChild(el("p", "oc-project-warning", plugin.note));
-            }
-
-            if (plugin.trackable) {
-                const check = el("button", "oc-project-check", "Check updates");
-                check.type = "button";
-
-                check.addEventListener("click", async () => {
-                    check.disabled = true;
-                    check.textContent = "Checking…";
-                    status.textContent = "Checking…";
-
-                    try {
-                        const response = await fetch(
-                            `${PLUGINS_API}/${encodeURIComponent(plugin.id)}/check-updates`,
-                            { method: "POST", cache: "no-store" }
-                        );
-
-                        const result = await response.json();
-                        if (!response.ok) {
-                            throw new Error(result.error || `HTTP ${response.status}`);
-                        }
-
-                        const labels = {
-                            update_available: ["Update available", "oc-warning"],
-                            up_to_date: ["Up to date", "oc-good"],
-                            not_trackable: ["Not trackable", "oc-warning"],
-                            unable_to_check: ["Check failed", "oc-bad"]
-                        };
-
-                        const display = labels[result.status] ||
-                            ["Unknown status", "oc-warning"];
-
-                        status.textContent = display[0];
-                        status.className = `oc-project-status ${display[1]}`;
-
-                        const oldCommits = card.querySelector(".oc-project-commits");
-                        if (oldCommits) oldCommits.remove();
-
-                        if (result.local_commit || result.remote_commit) {
-                            card.appendChild(el(
-                                "div",
-                                "oc-project-commits",
-                                `Local: ${(result.local_commit || "Unknown").slice(0, 7)}`
-                                + ` · Remote: ${(result.remote_commit || "Unavailable").slice(0, 7)}`
-                            ));
-                        }
-
-                        if (result.dirty) {
-                            card.appendChild(el(
-                                "p", "oc-project-warning",
-                                "The local repository contains uncommitted changes."
-                            ));
-                        }
-
-                        if (result.error) {
-                            card.appendChild(el("p", "oc-project-warning", result.error));
-                        }
-                    } catch (error) {
-                        status.textContent = "Check failed";
-                        status.className = "oc-project-status oc-bad";
-                        card.appendChild(el("p", "oc-project-warning", error.message));
-                    } finally {
-                        check.disabled = false;
-                        check.textContent = "Check again";
-                    }
-                });
-
-                const toolbar = el("div", "oc-project-toolbar");
-                toolbar.appendChild(check);
-                card.appendChild(toolbar);
-            }
-
-            block.appendChild(card);
-        }
-
-        for (const plugin of available) {
-            const card = el("article", "oc-project-card");
-            const heading = el("div", "oc-project-heading");
-
-            heading.appendChild(el("strong", "oc-project-name", plugin.name || plugin.id));
-            const status = el("span", "oc-project-status", "Available");
-            heading.appendChild(status);
-            card.appendChild(heading);
-
-            if (plugin.description)
-                card.appendChild(el("p", "oc-project-description", plugin.description));
-
-            const details = [];
-            if (plugin.author) details.push(`By ${plugin.author}`);
-            if (plugin.official) details.push("Official");
-            if (plugin.repository) details.push(plugin.repository);
-            if (details.length)
-                card.appendChild(el("div", "oc-project-meta", details.join(" · ")));
-
-            if (plugin.note)
-                card.appendChild(el("p", "oc-project-warning", plugin.note));
-
-            const toolbar = el("div", "oc-project-toolbar");
-            const install = el("button", "oc-project-check", "Install");
-            install.type = "button";
-
-            install.addEventListener("click", async () => {
-                const startedAt = Date.now();
-                install.disabled = true;
-                install.textContent = "Installing…";
-                status.textContent = "Installing…";
-
-                let installError = null;
-                let connectionInterrupted = false;
-
-                try {
-                    const response = await fetch(
-                        `${PLUGINS_API}/${encodeURIComponent(plugin.id)}/install`,
-                        { method: "POST", cache: "no-store" }
-                    );
-                    let result = {};
-                    try { result = await response.json(); } catch (_) {}
-
-                    if (!response.ok || !result.success)
-                        installError = new Error(result.error || `HTTP ${response.status}`);
-                } catch (error) {
-                    connectionInterrupted = true;
-                    installError = error;
-                }
-
-                const remaining = 10000 - (Date.now() - startedAt);
-                if (remaining > 0)
-                    await new Promise(resolve => setTimeout(resolve, remaining));
-
-                if (connectionInterrupted) {
-                    status.textContent = "Verifying installation…";
-                    status.className = "oc-project-status oc-warning";
-
-                    const deadline = Date.now() + 180000;
-                    let installed = false;
-
-                    while (Date.now() < deadline) {
-                        try {
-                            const verify = await fetch(PLUGINS_API, { cache: "no-store" });
-                            if (verify.ok) {
-                                const data = await verify.json();
-                                installed = (data.plugins || []).some(item => item.id === plugin.id);
-                                if (installed) break;
-                            }
-                        } catch (_) {}
-                        await new Promise(resolve => setTimeout(resolve, 3000));
-                    }
-
-                    if (installed) {
-                        await refresh();
-                        return;
-                    }
-
-                    status.textContent = "Installation status unknown";
-                    status.className = "oc-project-status oc-warning";
-                    install.textContent = "Check dashboard";
-                    install.disabled = true;
-                    card.appendChild(el("p", "oc-project-warning",
-                        "Connection interrupted during installation. Reload the dashboard to check the final status."));
-                    return;
-                }
-
-                if (installError) {
-                    status.textContent = "Install failed";
-                    status.className = "oc-project-status oc-bad";
-                    install.disabled = false;
-                    install.textContent = "Retry";
-                    card.appendChild(el("p", "oc-project-warning", installError.message));
-                    return;
-                }
-
-                await refresh();
+        const tiles = el("div", "oc-pl-tiles");
+        for (const [key, label, test] of FILTERS) {
+            const tile = el("button", key === reportFilter ? "oc-pl-tile active" : "oc-pl-tile");
+            tile.type = "button";
+            const count = key === "upd" && !report.checked
+                ? "?" : report.plugins.filter(test).length;
+            tile.appendChild(el("strong", "", String(count)));
+            tile.appendChild(el("small", "", label));
+            tile.addEventListener("click", () => {
+                reportFilter = key;
+                drawPlugins();
             });
-
-            toolbar.appendChild(install);
-            card.appendChild(toolbar);
-            block.appendChild(card);
+            tiles.appendChild(tile);
         }
+        block.appendChild(tiles);
 
+        const grid = el("div", "oc-pl-grid");
+        const test = FILTERS.find(item => item[0] === reportFilter)[2];
+        for (const plugin of report.plugins.filter(test)) {
+            const card = el("article", "oc-pl-card");
+            const badges = el("div", "oc-pl-badges");
+            const badge = (text, color) =>
+                badges.appendChild(el("span", `oc-pl-badge ${color}`, text));
+            if (!plugin.installed) {
+                badge("Not installed", "blue");
+            } else {
+                badge(plugin.state, plugin.state === "BROKEN" ? "red"
+                    : plugin.state === "enabled" ? "green" : "gray");
+                if (!plugin.catalog) badge("Not in catalog", "orange");
+                if (plugin.otherOrigin) badge("Different origin", "orange");
+                if (plugin.update === "ok") badge("Up to date", "green");
+                if (plugin.update === "update") badge("Update available", "orange");
+                if (plugin.update === "ahead") badge("Local ahead", "blue");
+                if (plugin.update === "unknown") badge("Cannot check", "gray");
+                if (plugin.dirty) badge("Modified locally", "red");
+            }
+            card.appendChild(el("h4", "", plugin.name));
+            card.appendChild(badges);
+            card.appendChild(el("p", "", plugin.description || ""));
+            card.appendChild(el("small", "", plugin.installed
+                ? [plugin.id, `v${plugin.version}`, plugin.commit].filter(Boolean).join(" · ")
+                : plugin.id));
+            card.appendChild(el("small", "", plugin.url || "Local only"));
+            grid.appendChild(card);
+        }
+        block.appendChild(grid);
+    }
+
+    async function loadReport(check) {
+        if (reportBusy) return;
+        reportBusy = true;
+        reportMessage = check ? "Checking repositories…" : "Loading…";
+        drawPlugins();
+        try {
+            const response = await fetch(
+                REPORT_API + (check ? "?check=1" : ""), { cache: "no-store" }
+            );
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+            report = data;
+            reportMessage = data.catalogOk ? "" : "Catalog not readable";
+        } catch (error) {
+            reportMessage = `Error: ${error.message}`;
+        }
+        reportBusy = false;
+        drawPlugins();
+    }
+
+    // Information only: the dashboard cannot install, update or remove plugins.
+    function renderPlugins(parent) {
+        section(parent, "Community Projects").id = "oc-plugins";
+        drawPlugins();
+        if (!report) loadReport(false);
     }
 
     function renderControls(parent, data) {
@@ -728,7 +598,7 @@
                 info.connected ? "good" : "bad");
         }
 
-        renderPlugins(content, pluginData);
+        renderPlugins(content);
 
         content.appendChild(el(
             "div", "oc-footer",
