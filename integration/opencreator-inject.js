@@ -107,8 +107,10 @@
             original.style.display = show ? 'none' : originalDisplay;
             host.style.display = show ? 'block' : 'none';
 
-            openButton.classList.toggle('active', show);
+            openButton.style.display = show ? 'none' : '';
             printerButton.style.display = show ? '' : 'none';
+
+            openButton.classList.toggle('active', show);
             openButton.setAttribute('aria-pressed', String(show));
         }
 
