@@ -93,6 +93,24 @@
 
 
 
+    function renderPluginLinks(parent, plugins) {
+        const links = (plugins || []).filter(
+            item => /^https?:\/\//i.test(item.open_link || "")
+        );
+        if (!links.length) return;
+
+        // Not a <section>: the page layout counts sections by position.
+        const bar = el("nav", "oc-plugin-links");
+        for (const item of links) {
+            const button = el("a", "oc-plugin-link", item.name || item.id);
+            button.href = item.open_link;
+            button.target = "_blank";
+            button.rel = "noopener noreferrer";
+            bar.appendChild(button);
+        }
+        parent.appendChild(bar);
+    }
+
     function renderPlugins(parent, data) {
         const previous = document.getElementById("oc-plugins");
         if (previous) previous.remove();
@@ -664,6 +682,7 @@
         const content = document.getElementById("oc-dashboard-content");
         content.replaceChildren();
 
+        renderPluginLinks(content, pluginData?.plugins);
         const printer = section(content, "Printer");
         addressRows(printer, data);
 

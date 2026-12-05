@@ -418,3 +418,25 @@ body {
     text-align: right;
     overflow-wrap: anywhere;
 }
+
+.oc-plugin-links {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.oc-plugin-link {
+    padding: 8px 14px;
+    border: 1px solid #64748b;
+    border-radius: 6px;
+    background: #334155;
+    color: #f1f5f9;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.oc-plugin-link:hover {
+    border-color: #93c5fd;
+    color: #93c5fd;
+}

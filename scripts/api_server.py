@@ -1385,6 +1385,27 @@ def load_plugin_catalog():
         return {}
 
 
+def read_plugin_manifest(directory):
+    try:
+        with open(os.path.join(directory, "opencreator-plugin.json"), "r",
+                  encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def plugin_open_link(manifest):
+    """Optional "open_link" of a plugin with a web page (http/https only)."""
+    link = manifest.get("open_link")
+    if not isinstance(link, str) or not link.strip():
+        return ""
+    link = link.strip()
+    if "://" not in link:
+        link = "http://" + link
+    return link if link.lower().startswith(("http://", "https://")) else ""
+
+
 def collect_plugins():
     catalog = load_plugin_catalog()
     plugins = []
@@ -1403,13 +1424,16 @@ def collect_plugins():
             continue
 
         metadata = catalog.get(plugin_id, {})
+        manifest = read_plugin_manifest(directory)
         has_git = os.path.isdir(os.path.join(directory, ".git")) or os.path.isfile(
             os.path.join(directory, ".git")
         )
 
         plugins.append({
             "id": plugin_id,
-            "name": metadata.get("name", plugin_id.replace("-", " ").replace("_", " ").title()),
+            "name": manifest.get("name") or metadata.get(
+                "name", plugin_id.replace("-", " ").replace("_", " ").title()),
+            "open_link": plugin_open_link(manifest),
             "description": metadata.get("description", ""),
             "author": metadata.get("author", ""),
             "official": metadata.get("official", False),
