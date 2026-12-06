@@ -495,10 +495,18 @@
                         size,
                         `Focal offset: ${values.focal_offset ?? "not set"}`,
                         `Pixel distance: ${values.pixel_distance ?? "not set"}`,
-                        "T0: unavailable",
-                        "T1: unavailable",
-                        "T2: unavailable",
-                        "T3: unavailable"
+                        ...["t0", "t1", "t2", "t3"].map(key => {
+                            // flat keys (t0_offset_x/y/z) or a nested "offsets" object
+                            const v = values.offsets?.[key] ||
+                                (values[`${key}_offset_x`] !== undefined
+                                    ? { x: values[`${key}_offset_x`],
+                                        y: values[`${key}_offset_y`],
+                                        z: values[`${key}_offset_z`] }
+                                    : null);
+                            return v
+                                ? `${key.toUpperCase()}: X ${Number(v.x).toFixed(3)}, Y ${Number(v.y).toFixed(3)}, Z ${Number(v.z).toFixed(3)}`
+                                : `${key.toUpperCase()}: unavailable`;
+                        })
                     ].join(" · ");
                 }
 
