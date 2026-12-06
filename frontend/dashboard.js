@@ -61,19 +61,48 @@
             network.creator_ip, !!network.creator_ip);
     };
 
-    // Updates only the two address rows, without redrawing the page.
+    // Updates only the address and print state rows, without redrawing the page.
     async function refreshAddresses() {
         try {
             const response = await fetch(API, { cache: "no-store" });
             if (!response.ok) return;
             const fresh = el("div");
-            addressRows(fresh, await response.json());
+            const data = await response.json();
+            addressRows(fresh, data);
+            const stateValue = document.querySelector("[data-print-state] .oc-value");
+            if (stateValue) {
+                stateValue.textContent = printState(data.printer?.print);
+                showRemote(stateValue.closest("article"), data);
+            }
             for (const line of Array.from(fresh.children)) {
                 document.querySelector(`.oc-row[data-host="${line.dataset.host}"]`)
                     ?.replaceWith(line);
             }
         } catch (_) {}
     }
+
+    const printState = print => {
+        const state = print?.state || "Unknown";
+        return ["printing", "paused"].includes(state) && Number.isFinite(print.progress)
+            ? `${state} (${Math.floor(print.progress * 100)}%)`
+            : state;
+    };
+
+    // In tunneled mode Klipper runs on the other side: link to its Mainsail.
+    const showRemote = (info, data) => {
+        if (data.soc?.mode !== "tunneled") return;
+        const host = data.network?.radxa_hostname || "opencreatorsbc.local";
+        for (const line of info.querySelectorAll("[data-remote] .oc-value")) {
+            const link = el("a", "", "On SBC ↗");
+            link.href = `${window.location.protocol}//${host}/`;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.title = "Open the On SBC Mainsail";
+            link.style.color = "inherit";
+            line.className = "oc-value oc-good";
+            line.replaceChildren(link);
+        }
+    };
 
     const temperature = value =>
         value && Number.isFinite(value.temperature)
@@ -583,8 +612,12 @@
         row(info, "Klipper", data.printer.connected
             ? data.printer.state : "Disconnected",
             data.printer.connected ? "good" : "bad");
+        info.lastElementChild.dataset.remote = "";
         row(info, "Print state",
-            data.printer.print?.state || "Unknown");
+            printState(data.printer.print));
+        info.lastElementChild.dataset.printState = "";
+        info.lastElementChild.dataset.remote = "";
+        showRemote(info, data);
         row(info, "Creator 5 API",
             data.creator.reachable ? "Online" : "Offline",
             data.creator.reachable ? "good" : "bad");

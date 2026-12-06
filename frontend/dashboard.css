@@ -519,3 +519,9 @@ body {
     border-top: 1px solid #ffffff18;
     margin-top: 4px;
 }
+
+/* Infos card: 4 columns x 2 rows, same on both dashboards; never split an IP */
+.oc-info-card { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1559px) { .oc-info-card { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 799px) { .oc-info-card { grid-template-columns: minmax(0, 1fr); } }
+.oc-info-card .oc-value { white-space: nowrap; overflow-wrap: normal; }

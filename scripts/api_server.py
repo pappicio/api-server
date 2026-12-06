@@ -1250,7 +1250,7 @@ GIT_EXECUTABLE = "/opt/bin/git"
 
 def dashboard_moonraker_data():
     objects = (
-        "webhooks", "print_stats", "extruder", "heater_bed", "toolhead",
+        "webhooks", "print_stats", "display_status", "virtual_sdcard", "extruder", "heater_bed", "toolhead",
         "mcu", "mcu eboard", "mcu eheaterboard", "mcu levelboard",
         "temperature_sensor mainboard_mcu",
         "temperature_sensor toolhead_mcu"
@@ -1288,6 +1288,15 @@ def dashboard_external_host_temperature():
         return {"temperature": value / 1000.0}
     except (OSError, ValueError):
         return None
+
+
+def dashboard_print_progress(status):
+    # display_status follows M73 from the slicer; virtual_sdcard is the fallback.
+    for name in ("display_status", "virtual_sdcard"):
+        value = (status.get(name) or {}).get("progress")
+        if isinstance(value, (int, float)):
+            return value
+    return None
 
 
 def collect_dashboard():
@@ -1350,7 +1359,10 @@ def collect_dashboard():
         "printer": {
             "connected": printer_connected,
             "state": webhooks.get("state", "Disconnected"),
-            "print": {"state": print_stats.get("state", "Unknown")}
+            "print": {
+                "state": print_stats.get("state", "Unknown"),
+                "progress": dashboard_print_progress(status)
+            }
         },
         "creator": {
             "reachable": True,

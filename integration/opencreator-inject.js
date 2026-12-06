@@ -114,7 +114,11 @@
             openButton.setAttribute('aria-pressed', String(show));
         }
 
-        openButton.addEventListener('click', () => showDashboard(true));
+        openButton.addEventListener('click', () => {
+            // Reload only the dashboard (like F5), so data is never stale.
+            iframe.src = DASHBOARD_URL;
+            showDashboard(true);
+        });
         printerButton.addEventListener('click', () => showDashboard(false));
 
         console.info('[OpenCreator] Integration initialized');
