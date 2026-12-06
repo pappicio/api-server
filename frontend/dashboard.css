@@ -465,3 +465,57 @@ body {
 .oc-pl-badge.blue { color: #60a5fa; }
 .oc-pl-badge.orange { color: #ffb15c; }
 .oc-pl-badge.gray { color: #94a3b8; }
+
+/* One full-width column: every section stacked, starting from Printer */
+.oc-content { grid-template-columns: minmax(0, 1fr) !important; }
+#oc-printer, #oc-synchronization, #oc-temperatures, #oc-mcus, #oc-plugins {
+    grid-column: 1 / -1;
+}
+#oc-synchronization {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Printer "Infos" card: long labels (host names) need the room */
+.oc-info-card .oc-label {
+    flex: 1 1 auto;
+}
+
+.oc-info-card {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 0 28px;
+}
+.oc-info-card > h4 { grid-column: 1 / -1; }
+.oc-info-card .oc-row { align-items: center; }
+
+/* Temperatures / MCU boards: rows flow in columns instead of one long list */
+.oc-flow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 0 28px;
+    align-content: start;
+}
+.oc-flow > h3 { grid-column: 1 / -1; }
+
+/* Rows above the sync cards span the full width */
+#oc-synchronization > .oc-row { grid-column: 1 / -1; }
+
+/* Sync cards: each External/Creator pair has its own shade, alternating
+   dark / light, so the pairs read as groups */
+.oc-sync-card:not(.oc-info-card) > .oc-row {
+    padding: 5px 8px;
+    margin: 0 -8px;
+    border-bottom-color: transparent;
+}
+.oc-sync-card:not(.oc-info-card) > .oc-row:nth-child(4n+2):not(.oc-status-row),
+.oc-sync-card:not(.oc-info-card) > .oc-row:nth-child(4n+3):not(.oc-status-row) {
+    background: rgba(0, 0, 0, 0.20);
+}
+.oc-sync-card:not(.oc-info-card) > .oc-row:nth-child(4n):not(.oc-status-row),
+.oc-sync-card:not(.oc-info-card) > .oc-row:nth-child(4n+1):not(.oc-status-row) {
+    background: rgba(255, 255, 255, 0.06);
+}
+.oc-sync-card > .oc-status-row {
+    border-top: 1px solid #ffffff18;
+    margin-top: 4px;
+}

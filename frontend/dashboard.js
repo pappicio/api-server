@@ -388,7 +388,7 @@
             const value = !hostAvailable || !valid
                 ? ["Unavailable", "bad"]
                 : equal ? ["Synced", "good"] : ["Out of sync", "bad"];
-            row(node, "Sync status", value[0], value[1]);
+            row(node, "Sync status", value[0], value[1], "oc-status-row");
         };
 
         const addSyncButton = (node, item, valid, equal) => {
@@ -436,10 +436,18 @@
         const bTools = parseToolchanges(external.toolchanges || "");
 
         const toolsCard = card("Toolchanges");
-        row(toolsCard, "External Host", hostAvailable ? toolchanges(external.toolchanges) : "Unavailable",
-            hostAvailable && bTools ? "good" : "bad");
-        row(toolsCard, "Creator 5", toolchanges(creator.toolchanges),
-            aTools ? "good" : "bad");
+        // One value at a time: External Host, then Creator 5, so a
+        // difference is easy to see; differing pairs are highlighted.
+        for (const key of ["TOTAL", "T0", "T1", "T2", "T3"]) {
+            const diff = hostAvailable && bTools && aTools &&
+                String(bTools[key]) !== String(aTools[key]);
+            row(toolsCard, `${key} · External Host`,
+                hostAvailable && bTools ? String(bTools[key] ?? "—") : "Unavailable",
+                hostAvailable && bTools ? (diff ? "warning" : "good") : "bad", "oc-nozzle-hours-row");
+            row(toolsCard, `${key} · Creator 5`,
+                aTools ? String(aTools[key] ?? "—") : "Unavailable",
+                aTools ? (diff ? "warning" : "good") : "bad", "oc-nozzle-hours-row");
+        }
         const toolsValid = !!aTools && !!bTools;
         const toolsEqual = toolsValid &&
             JSON.stringify(aTools) === JSON.stringify(bTools);
@@ -461,12 +469,13 @@
             hoursValid = hoursValid && valid;
             hoursEqual = hoursEqual && valid && a === b;
 
+            const diff = valid && hostAvailable && a !== b;
             row(hoursCard, `T${i} · External Host`,
                 hostAvailable && Number.isFinite(b) ? `${(b / 3600).toFixed(2)} h` : "Unavailable",
-                hostAvailable && Number.isFinite(b) ? "good" : "bad", "oc-nozzle-hours-row");
+                hostAvailable && Number.isFinite(b) ? (diff ? "warning" : "good") : "bad", "oc-nozzle-hours-row");
             row(hoursCard, `T${i} · Creator 5`,
                 Number.isFinite(a) ? `${(a / 3600).toFixed(2)} h` : "Unavailable",
-                Number.isFinite(a) ? "good" : "bad", "oc-nozzle-hours-row");
+                Number.isFinite(a) ? (diff ? "warning" : "good") : "bad", "oc-nozzle-hours-row");
         }
         status(hoursCard, hoursValid, hoursEqual);
         addSyncButton(hoursCard, "nozzle_hours", hoursValid, hoursEqual);
@@ -509,19 +518,22 @@
             const aExists = a?.exists === true;
             const bExists = b?.exists === true;
 
+            // External Host / Creator 5 one above the other for each value
+            const dataA = calibrationSummary(filename, a);
+            const dataB = hostAvailable ? calibrationSummary(filename, b) : "Unavailable";
+            const diffPresent = hostAvailable && aExists !== bExists;
+            const diffData = hostAvailable && aExists && bExists && dataA !== dataB;
+
             row(node, "External Host",
                 hostAvailable && bExists ? `Present · ${fileDate(b)}` : "Unavailable",
-                hostAvailable && bExists ? "good" : "bad");
-            row(node, "External Host data",
-                hostAvailable ? calibrationSummary(filename, b) : "Unavailable",
-                hostAvailable && bExists ? "good" : "bad");
-
+                hostAvailable && bExists ? (diffPresent ? "warning" : "good") : "bad");
             row(node, "Creator 5",
                 aExists ? `Present · ${fileDate(a)}` : "Unavailable",
-                aExists ? "good" : "bad");
-            row(node, "Creator 5 data",
-                calibrationSummary(filename, a),
-                aExists ? "good" : "bad");
+                aExists ? (diffPresent ? "warning" : "good") : "bad");
+            row(node, "External Host data", dataB,
+                hostAvailable && bExists ? (diffData ? "warning" : "good") : "bad");
+            row(node, "Creator 5 data", dataA,
+                aExists ? (diffData ? "warning" : "good") : "bad");
 
             const valid = !!a && !!b &&
                 typeof a.exists === "boolean" &&
@@ -554,26 +566,30 @@
 
         renderPluginLinks(content, pluginData?.plugins);
         const printer = section(content, "Printer");
-        addressRows(printer, data);
+        // Rows go in a card with a subtitle, like the Toolchanges card.
+        const info = el("article", "oc-sync-card oc-info-card");
+        info.appendChild(el("h4", "", "Infos"));
+        printer.appendChild(info);
+        addressRows(info, data);
 
-        row(printer, "Klipper", data.printer.connected
+        row(info, "Klipper", data.printer.connected
             ? data.printer.state : "Disconnected",
             data.printer.connected ? "good" : "bad");
-        row(printer, "Print state",
+        row(info, "Print state",
             data.printer.print?.state || "Unknown");
-        row(printer, "Creator 5 API",
+        row(info, "Creator 5 API",
             data.creator.reachable ? "Online" : "Offline",
             data.creator.reachable ? "good" : "bad");
-        row(printer, "SoC mode",
+        row(info, "SoC mode",
             data.soc.mode || "Unavailable",
             data.soc.mode ? "good" : "bad");
-        row(printer, "Screen",
+        row(info, "Screen",
             data.creator.screen || "Unknown");
 
         renderControls(printer, data);
         const external = data.external_host || {};
         row(
-            printer,
+            info,
             "External Host",
             external.configured
                 ? (external.reachable ? "Online" : "Offline")
@@ -583,6 +599,7 @@
         renderSynchronization(content, syncData);
 
         const temps = section(content, "Temperatures");
+        temps.classList.add("oc-flow");
         if (data.temperatures.external_host) {
             row(temps, "External Host", temperature(data.temperatures.external_host));
         }
@@ -592,6 +609,7 @@
         row(temps, "Bed", temperature(data.temperatures.bed));
 
         const mcus = section(content, "MCU boards");
+        mcus.classList.add("oc-flow");
         for (const [name, info] of Object.entries(data.mcus)) {
             row(mcus, name.replace("mcu ", "").toUpperCase(),
                 info.connected ? (info.chip || "Connected") : "Unavailable",
