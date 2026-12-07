@@ -13,7 +13,7 @@ import json
 import shutil
 from datetime import datetime
 
-macros_path = "/usr/data/opencreator/klipper/config/oc-macros.cfg"
+macros_path = "/usr/data/opencreator/klipper/config/my-printer.cfg"
 navi_path = "/usr/data/opencreator/klipper/config/.theme/navi.json"
 
 def backup(path):

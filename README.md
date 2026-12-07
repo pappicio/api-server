@@ -57,7 +57,7 @@ Only features requiring the remote host are unavailable or skipped. Remote conne
 For remote integration:
 
 - Raspberry Pi, Radxa ZERO 3W or compatible Linux host.
-- Mode Monitor installed and running on the remote host.
+- Remote host (optional): the Mode Monitor is installed on it automatically by this plugin (see below).
 - Network connectivity between the Creator 5 and the remote host.
 
 ## Installation
@@ -422,3 +422,13 @@ POST /api/firmware_res
 ## License
 
 See the repository license.
+
+## Mode Monitor on the SBC (automatic)
+
+The Mode Monitor and Dashboard for the external Klipper host are bundled in this plugin (`sbc/`). On every `oc-plugin install` / `update`, if the SBC answers on Moonraker (`remote_host` in `api-server.json`, default `opencreatorsbc.local`), the installer:
+
+- uses it as Remote Host when none is set;
+- asks SBC SSH user (default `pi`), port (default `22`) and password;
+- sends the Mode Monitor, backs up the old one (`~/printer_data/config/backup/`), creates `config.json` if missing and runs its `install.sh` (systemd service, sudoers rules).
+
+The SBC user needs passwordless sudo. If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; use `uninstall.sh` of the Mode Monitor there.

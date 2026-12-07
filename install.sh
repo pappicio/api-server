@@ -19,8 +19,11 @@ fi
 PLUGIN_DIR="${OC_PLUGIN_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
 SCRIPTS_DIR="/usr/data/opencreator/scripts"
 CONFIG="/usr/data/opencreator/api-server.json"
-MACROS="/usr/data/opencreator/klipper/config/oc-macros.cfg"
-NAVI="/usr/data/opencreator/klipper/config/.theme/navi.json"
+KLIPPER_CONFIG="/usr/data/opencreator/klipper/config"
+MACROS="$KLIPPER_CONFIG/my-printer.cfg"
+PRINTER_CFG="$KLIPPER_CONFIG/printer.cfg"
+OLD_MACROS="$KLIPPER_CONFIG/oc-macros.cfg"
+NAVI="$KLIPPER_CONFIG/.theme/navi.json"
 PYTHON="/usr/data/python-hf/bin/python3"
 
 UPDATE_MODE=0
@@ -38,8 +41,8 @@ echo "[API Server] Installing native plugin..."
     exit 1
 }
 
-[ -f "$MACROS" ] || {
-    echo "[API Server] ERROR: oc-macros.cfg not found."
+[ -f "$PRINTER_CFG" ] || {
+    echo "[API Server] ERROR: printer.cfg not found: $PRINTER_CFG"
     exit 1
 }
 
@@ -68,6 +71,12 @@ try:
 except Exception:
     print("")
 ' "$CONFIG")"
+
+# An SBC that answers is used as Remote Host without asking.
+if [ -z "$REMOTE_HOST" ] && "$PYTHON" -I "$PLUGIN_DIR/scripts/sbc_install.py" detect >/dev/null 2>&1; then
+    REMOTE_HOST="$("$PYTHON" -I "$PLUGIN_DIR/scripts/sbc_install.py" name)"
+    echo "[API Server] SBC detected: $REMOTE_HOST"
+fi
 
 # Ask for initial settings only during a fresh interactive installation.
 if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$REMOTE_HOST" ]; then
@@ -117,6 +126,8 @@ CREATOR_HOST="$CREATOR_HOST" \
 SYNC_VALUE="$SYNC_VALUE" \
 CONFIG="$CONFIG" \
 MACROS="$MACROS" \
+PRINTER_CFG="$PRINTER_CFG" \
+OLD_MACROS="$OLD_MACROS" \
 NAVI="$NAVI" \
 "$PYTHON" <<'PY'
 import os
@@ -128,6 +139,8 @@ from datetime import datetime
 
 config_path = os.environ["CONFIG"]
 macros_path = os.environ["MACROS"]
+printer_cfg = os.environ["PRINTER_CFG"]
+old_macros_path = os.environ["OLD_MACROS"]
 navi_path = os.environ["NAVI"]
 
 remote = os.environ.get("REMOTE_HOST", "").strip()
@@ -185,9 +198,45 @@ if changed or not os.path.exists(config_path):
 
 print("[API Server] Configuration preserved and updated.")
 
-# Add only missing Klipper sections.
-with open(macros_path) as f:
-    macros = f.read()
+BLOCK_RE = r"(?ms)\n?# BEGIN api-server\n.*?^# END api-server\n?"
+
+# Legacy: oc-macros.cfg no longer exists; drop our block if one is left over,
+# otherwise Klipper would see the same sections twice.
+if os.path.isfile(old_macros_path):
+    with open(old_macros_path) as f:
+        old = f.read()
+    cleaned, count = re.subn(BLOCK_RE, "\n", old)
+    if count:
+        backup(old_macros_path)
+        with open(old_macros_path, "w") as f:
+            f.write(cleaned)
+        print("[API Server] Removed legacy block from oc-macros.cfg.")
+
+# Macros live in my-printer.cfg (created when missing).
+if os.path.isfile(macros_path):
+    with open(macros_path) as f:
+        macros = f.read()
+else:
+    macros = ""
+    open(macros_path, "w").close()
+    print("[API Server] Created my-printer.cfg.")
+
+# printer.cfg must include my-printer.cfg: add it before SAVE_CONFIG (or at the end).
+with open(printer_cfg) as f:
+    plines = f.readlines()
+inc_re = re.compile(r"^\s*\[include\s+my-printer\.cfg\]\s*(?:[#;].*)?$")
+if not any(inc_re.match(l.rstrip("\r\n")) for l in plines):
+    backup(printer_cfg)
+    idx = next((i for i, l in enumerate(plines) if "SAVE_CONFIG" in l), None)
+    if idx is None:
+        if plines and plines[-1].strip():
+            plines.append("\n")
+        plines.append("[include my-printer.cfg]\n")
+    else:
+        plines.insert(idx, "[include my-printer.cfg]\n\n")
+    with open(printer_cfg, "w") as f:
+        f.writelines(plines)
+    print("[API Server] Added [include my-printer.cfg] to printer.cfg.")
 
 sections = [
     (
@@ -274,6 +323,18 @@ else:
 PY
 
 echo "[API Server] Installation completed successfully."
+
+# Mainsail injection is read by the web server (not root): keep it readable
+# even when the plugin was copied with restrictive permissions.
+if [ -f "$PLUGIN_DIR/integration/opencreator-inject.js" ]; then
+    chmod 755 "$PLUGIN_DIR" "$PLUGIN_DIR/integration"
+    chmod 644 "$PLUGIN_DIR/integration/opencreator-inject.js"
+fi
+
+# Mode Monitor on the SBC (skipped when no SBC answers).
+OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
+    sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
+    echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
 
 # Restart API Server after installation or update.
 sh "$PLUGIN_DIR/restart.sh"
