@@ -6,6 +6,7 @@
 import os
 import re
 import json
+import html
 import time
 import ipaddress
 import platform
@@ -1161,6 +1162,44 @@ def collect_synchronization():
     }
 
 
+class ModeSwitchBlocked(RuntimeError):
+    """Raised when a mode change is unsafe during an active print."""
+
+
+def active_print_state(current_mode):
+    """Return the print state from the Moonraker serving the current mode."""
+    if current_mode == "soc":
+        moonraker = MOONRAKER_URL
+    elif current_mode == "tunneled":
+        if not RADXA_HOST:
+            return None
+        moonraker = "http://%s:7125" % RADXA_HOST
+    else:
+        return None
+
+    try:
+        request = urllib.request.Request(
+            moonraker + "/printer/objects/query?print_stats&pause_resume",
+            headers={"Cache-Control": "no-cache"}
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        status = payload.get("result", {}).get("status", {})
+        print_stats = status.get("print_stats", {})
+        pause_resume = status.get("pause_resume", {})
+        if isinstance(pause_resume, dict) and pause_resume.get("is_paused") is True:
+            return "paused"
+        state = print_stats.get("state") if isinstance(print_stats, dict) else None
+        return str(state).strip().lower() if state else None
+    except Exception as error:
+        print(
+            "[API] Cannot verify printer idle state in %s mode: %s"
+            % (current_mode, error),
+            flush=True
+        )
+        return None
+
+
 def change_mode(target):
 
     if target not in ("tunneled", "soc"):
@@ -1173,6 +1212,17 @@ def change_mode(target):
 
     if target == current:
         return False
+
+    state = active_print_state(current)
+    if state not in ("idle", "complete", "cancelled"):
+        if state is None:
+            reason = "the printer state could not be verified"
+        else:
+            reason = "printer state is '%s'" % state
+        raise ModeSwitchBlocked(
+            "Mode switch blocked: %s. Mode changes are allowed only when the printer is idle."
+            % reason
+        )
 
     # Synchronize data before changing mode when the External Host is available.
     if remote_host_available(timeout=1):
@@ -1758,25 +1808,85 @@ class APIHandler(BaseHTTPRequestHandler):
                 flush=True
             )
 
-            html = WAIT_PAGE
+            wait_html = WAIT_PAGE
 
-            html = html.replace(
+            wait_html = wait_html.replace(
                 "__TITLE__",
                 config["title"]
             )
 
-            html = html.replace(
+            wait_html = wait_html.replace(
                 "__URL__",
                 config["url"]
             )
 
-            html = html.replace(
+            wait_html = wait_html.replace(
                 "__PROBE__",
                 config["probe"]
             )
 
-            html = html.replace("//127.0.0.1", "//" + self.headers.get("Host", "127.0.0.1").split(":")[0])
-            self.send_html(200, html)
+            wait_html = wait_html.replace("//127.0.0.1", "//" + self.headers.get("Host", "127.0.0.1").split(":")[0])
+            self.send_html(200, wait_html)
+
+        except ModeSwitchBlocked as e:
+            message = str(e)
+            referer = self.headers.get("Referer", "").strip()
+            request_host = self.headers.get("Host", "").strip().lower()
+            parsed_referer = urlparse(referer)
+
+            # Only accept a return URL from this same host. This preserves the
+            # exact page path/query without allowing an external redirect.
+            return_url = ""
+            if (
+                parsed_referer.scheme in ("http", "https")
+                and parsed_referer.netloc.lower() == request_host
+            ):
+                return_url = referer
+
+            page = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>Mode switch blocked</title>
+<style>
+body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;padding:12vh 20px}
+main{max-width:560px;margin:auto}
+p{color:#bbb;line-height:1.5}
+a{color:#7ab7ff}
+</style>
+</head>
+<body>
+<main>
+<h2>Mode switch blocked</h2>
+<p>__MESSAGE__</p>
+<p>The printer is not idle. The current mode has not been changed.</p>
+<p>Returning to the previous page…</p>
+<p><a id="return-link" href="__RETURN_URL__">Return now</a></p>
+</main>
+<script>
+(function(){
+  var target = __RETURN_JSON__;
+  var link = document.getElementById("return-link");
+  if (target) {
+    link.href = target;
+    window.setTimeout(function(){ window.location.replace(target); }, 5000);
+  } else {
+    link.href = "javascript:history.back()";
+    window.setTimeout(function(){
+      if (window.history.length > 1) window.history.back();
+      else window.location.replace("/");
+    }, 5000);
+  }
+})();
+</script>
+</body>
+</html>"""
+            page = page.replace("__MESSAGE__", html.escape(message))
+            page = page.replace("__RETURN_URL__", html.escape(return_url, quote=True))
+            page = page.replace("__RETURN_JSON__", __import__("json").dumps(return_url))
+            self.send_html(200, page)
 
         except Exception as e:
 
@@ -2157,6 +2267,14 @@ class APIHandler(BaseHTTPRequestHandler):
                 "mode": target,
                 "changed": changed,
                 "reboot_scheduled": changed
+            })
+
+        except ModeSwitchBlocked as e:
+
+            self.send_json(409, {
+                "success": False,
+                "blocked": True,
+                "error": str(e)
             })
 
         except Exception as e:

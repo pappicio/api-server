@@ -432,3 +432,10 @@ The Mode Monitor and Dashboard for the external Klipper host are bundled in this
 - sends the Mode Monitor, backs up the old one (`~/printer_data/config/backup/`), creates `config.json` if missing and runs its `install.sh` (systemd service, sudoers rules).
 
 The SBC user needs passwordless sudo. If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; use `uninstall.sh` of the Mode Monitor there.
+
+
+## Safe mode switching (1.10.6)
+
+Mode changes are refused only when the active printer reports an active print state (`printing`, `paused`, `pausing`, `resuming`, or `cancelling`). The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. If that Moonraker cannot be reached or does not return a readable print state, the mode change is allowed; connectivity alone is never used as a reason to block switching.
+
+The same backend guard protects the web links, the mode API endpoints, and the `TUNNELED_MODE` Klipper macro. When the macro is blocked, its shell command prints the reason in the Klipper console. No mode marker is changed and no reboot is scheduled when a print is detected.

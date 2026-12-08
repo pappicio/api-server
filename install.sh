@@ -270,9 +270,9 @@ sections = [
     (
         "gcode_shell_command oc_tunneled_mode",
         """[gcode_shell_command oc_tunneled_mode]
-command: curl -fsS --max-time 10 "http://127.0.0.1:8765/go_tunneled" >/dev/null
+command: curl -sS --max-time 10 -X POST "http://127.0.0.1:8765/api/mode/tunneled"
 timeout: 15.
-verbose: False"""
+verbose: True"""
     ),
     (
         "gcode_macro TUNNELED_MODE",
@@ -283,21 +283,25 @@ gcode:
     )
 ]
 
-missing = []
+updated_macros = macros
 for section, content in sections:
-    pattern = r"(?m)^\[" + re.escape(section) + r"\]\s*$"
-    if not re.search(pattern, macros):
-        missing.append(content)
+    pattern = r"(?ms)^\[" + re.escape(section) + r"\][ \t]*\n.*?(?=^\[|\Z)"
+    match = re.search(pattern, updated_macros)
+    if match:
+        replacement = content.rstrip() + "\n\n"
+        updated_macros = updated_macros[:match.start()] + replacement + updated_macros[match.end():]
+    else:
+        if updated_macros and not updated_macros.endswith("\n"):
+            updated_macros += "\n"
+        updated_macros += "\n" + content.rstrip() + "\n"
 
-if missing:
+if updated_macros != macros:
     backup(macros_path)
-    with open(macros_path, "a") as f:
-        f.write("\n\n# BEGIN api-server\n")
-        f.write("\n\n".join(missing))
-        f.write("\n# END api-server\n")
-    print("[API Server] Klipper macro integration updated.")
+    with open(macros_path, "w") as f:
+        f.write(updated_macros)
+    print("[API Server] Klipper mode macro integration updated.")
 else:
-    print("[API Server] Klipper macros already present.")
+    print("[API Server] Klipper mode macro integration already current.")
 
 # Configure Mainsail navigation when the Creator IP is available.
 if creator:
