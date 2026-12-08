@@ -211,6 +211,34 @@ if os.path.isfile(old_macros_path):
         with open(old_macros_path, "w") as f:
             f.write(cleaned)
         print("[API Server] Removed legacy block from oc-macros.cfg.")
+        old = cleaned
+
+    # oc-macros.cfg is obsolete: when nothing else is left in it, delete it and
+    # drop every [include oc-macros.cfg]. If another plugin still keeps macros
+    # there, leave file and includes alone so those macros keep loading.
+    if old.strip():
+        print("[API Server] WARNING: oc-macros.cfg still has other macros; left in place.")
+    else:
+        include_re = re.compile(
+            r"(?im)^[ \t]*\[include[ \t]+oc-macros\.cfg[ \t]*\][ \t]*(?:[#;].*)?(?:\r?\n|$)")
+        for folder, _dirs, names in os.walk(os.path.dirname(old_macros_path)):
+            for name in names:
+                if not name.endswith(".cfg") or name == "oc-macros.cfg":
+                    continue
+                path = os.path.join(folder, name)
+                try:
+                    with open(path) as f:
+                        text = f.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                stripped, n = include_re.subn("", text)
+                if n:
+                    backup(path)
+                    with open(path, "w") as f:
+                        f.write(stripped)
+                    print("[API Server] Removed [include oc-macros.cfg] from %s." % path)
+        os.remove(old_macros_path)
+        print("[API Server] Deleted obsolete oc-macros.cfg.")
 
 # Macros live in my-printer.cfg (created when missing).
 if os.path.isfile(macros_path):

@@ -1,7 +1,7 @@
 {
   "id": "api-server",
   "name": "API Server",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "description": "If a Raspberry Pi or compatible remote Linux host (SBC) answers on the network, the Mode Monitor is installed or updated on it automatically over SSH. Local API functionality remains available without a remote host. Provides printer information, configuration and calibration APIs, SoC/Tunneled mode switching, synchronization, and remote host integration. May degrade system performance.",
   "startup": [
     {
