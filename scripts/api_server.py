@@ -1214,7 +1214,7 @@ def change_mode(target):
         return False
 
     state = active_print_state(current)
-    if state not in ("idle", "complete", "cancelled", "standby"):
+    if state.strip().lower() not in ("idle", "complete", "cancelled", "standby", "error"):
         if state is None:
             reason = "the printer state could not be verified"
         else:
