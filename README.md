@@ -20,6 +20,19 @@ It can operate independently on the Creator 5. A remote Linux host is optional a
 - Installed plugin discovery and update information.
 - Local operation when the External Host is unavailable.
 
+## Native C backend
+
+The Creator 5 API Server backend is built as a native MIPS executable from
+`native/src/`. The existing dashboard frontend is served unchanged, and the
+Mode Monitor on the external SBC remains the existing Python implementation
+under `sbc/`. No Python API backend is packaged or launched on the Creator 5.
+
+Build and test on the Ubuntu toolchain host with `make -C native clean test`
+and `native/build-mipsel.sh`. The installer requires the resulting
+`native/build/api-server-native-mipsel` binary. The package is not considered
+production-ready until that exact MIPS executable is verified on the Creator 5;
+see `native/README.md` and `native/PORTING.md`.
+
 ## Architecture
 
 The integration consists of two independent components.
@@ -69,7 +82,7 @@ The plugin includes:
 - `install.sh`
 - `update.sh`
 - `uninstall.sh`
-- `scripts/api_server.py`
+- `native/src/` (native C API Server)
 - `frontend/`
 
 The installer checks the required Creator 5 dependencies, installs the API Server files and configures the optional remote host integration.
@@ -90,12 +103,12 @@ Example:
 
 ```json
 {
-    "remote_host": "192.168.1.197",
+    "remote_host": "opencreatorsbc.local",
     "sync_firmware_res": true
 }
 ```
 
-- `remote_host`: IP address of the remote Linux host. Remote integration is unavailable when no host is configured or reachable.
+- `remote_host`: mDNS hostname (preferred) or address of the remote Linux host. The default hostname is `opencreatorsbc.local`.
 - `sync_firmware_res`: enables or disables firmware calibration synchronization.
 
 The remote host is optional. Its absence does not disable the local API Server.
@@ -129,9 +142,7 @@ The dashboard provides controls for switching between:
 - SoC mode.
 - Tunneled mode.
 
-The Tunneled mode action requires a reachable External Host. When the host is unavailable, the control remains visible but disabled.
-
-The SoC mode control is available when the current mode permits the transition.
+A mode transition can proceed even when Moonraker or the External Host is unreachable. Remote synchronization is skipped when the External Host cannot be reached; if it is reachable but synchronization fails, the transition is aborted.
 
 ### Screen controls
 
@@ -161,7 +172,7 @@ Script Runner executes the API Server script in the Creator 5 runtime.
 The runtime script is installed at:
 
 ```text
-/usr/data/opencreator/scripts/api_server.py
+/usr/data/opencreator/plugins/api-server/native/build/api-server-native-mipsel
 ```
 
 The API Server uses the existing HTTP server on port `8765`.
@@ -267,7 +278,7 @@ Supported files:
 
 `test.json` is intentionally excluded.
 
-Synchronization compares file modification timestamps and transfers the newest version. Original timestamps are preserved, file replacement is atomic, and conflicts are reported rather than silently overwriting files.
+The target mode determines the authoritative side: switching to SoC uploads Creator files to the SBC; switching to Tunneled downloads SBC files to the Creator. Original timestamps are preserved and local file replacement is atomic.
 
 When synchronization is disabled, no firmware calibration transfer is performed.
 
@@ -383,7 +394,7 @@ Check that Script Runner is installed and running.
 Confirm that the runtime script exists:
 
 ```text
-/usr/data/opencreator/scripts/api_server.py
+/usr/data/opencreator/plugins/api-server/native/build/api-server-native-mipsel
 ```
 
 Check that port `8765` is listening on the Creator 5.
@@ -434,8 +445,8 @@ The Mode Monitor and Dashboard for the external Klipper host are bundled in this
 The SBC user needs passwordless sudo. If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; use `uninstall.sh` of the Mode Monitor there.
 
 
-## Safe mode switching (1.10.6)
+## Safe mode switching (native C backend)
 
-Mode changes are refused only when the active printer reports an active print state (`printing`, `paused`, `pausing`, `resuming`, or `cancelling`). The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. If that Moonraker cannot be reached or does not return a readable print state, the mode change is allowed; connectivity alone is never used as a reason to block switching.
+The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
 
-The same backend guard protects the web links, the mode API endpoints, and the `TUNNELED_MODE` Klipper macro. When the macro is blocked, its shell command prints the reason in the Klipper console. No mode marker is changed and no reboot is scheduled when a print is detected.
+Remote synchronization runs before changing the mode marker. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.

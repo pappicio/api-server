@@ -1,10 +1,9 @@
-
 #!/opt/bin/sh
 set -eu
 
-PYTHON="/usr/data/python-hf/bin/python3"
-
 echo "[API Server] Removing plugin integrations..."
+
+PYTHON="/usr/data/python-hf/bin/python3"
 
 "$PYTHON" <<'PY'
 import os
@@ -18,37 +17,38 @@ navi_path = "/usr/data/opencreator/klipper/config/.theme/navi.json"
 
 def backup(path):
     if os.path.isfile(path):
-        suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
-        target = path + ".bak." + suffix
+        target = path + ".bak." + datetime.now().strftime("%Y%m%d-%H%M%S")
         shutil.copy2(path, target)
         print("[API Server] Backup:", target)
 
-# Remove only the block managed by this plugin.
 if os.path.isfile(macros_path):
-    with open(macros_path, "r") as f:
+    with open(macros_path) as f:
         content = f.read()
 
-    updated, count = re.subn(
+    updated = content
+    patterns = [
+        r"(?ms)^\[gcode_shell_command oc_tunneled_mode\][ \t]*\n.*?(?=^\[|\Z)",
+        r"(?ms)^\[gcode_macro TUNNELED_MODE\][ \t]*\n.*?(?=^\[|\Z)",
         r"(?ms)\n?# BEGIN api-server\n.*?^# END api-server\n?",
-        "\n",
-        content
-    )
+    ]
 
-    if count:
+    for pattern in patterns:
+        updated = re.sub(pattern, "", updated)
+
+    if updated != content:
         backup(macros_path)
         with open(macros_path, "w") as f:
             f.write(updated)
-        print("[API Server] Removed managed Klipper macro block.")
+        print("[API Server] Removed managed Klipper sections.")
     else:
-        print("[API Server] No managed macro block found.")
+        print("[API Server] No managed Klipper sections found.")
 
-# Remove only this plugin's navigation entry.
 if os.path.isfile(navi_path):
-    with open(navi_path, "r") as f:
+    with open(navi_path) as f:
         navigation = json.load(f)
 
     if not isinstance(navigation, list):
-        raise ValueError("Navigation JSON must contain a list.")
+        raise SystemExit("ERROR: Navigation JSON must contain a list.")
 
     updated = [
         item for item in navigation
@@ -65,8 +65,8 @@ if os.path.isfile(navi_path):
             json.dump(updated, f, indent=2)
             f.write("\n")
         print("[API Server] Removed Tunneled Mode navigation entry.")
-    else:
-        print("[API Server] No managed navigation entry found.")
+
+print("[API Server] Configuration preserved.")
 PY
 
 echo "[API Server] Uninstallation completed."

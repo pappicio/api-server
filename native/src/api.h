@@ -1,0 +1,24 @@
+#ifndef OC_API_H
+#define OC_API_H
+#include <stddef.h>
+int oc_get_mode(char *out, size_t cap);
+int oc_get_screen(char *out, size_t cap);
+int oc_set_screen(const char *screen);
+int oc_read_config(const char *name, char **data, size_t *len);
+int oc_read_file(const char *path, char **data, size_t *len, size_t limit);
+int oc_moonraker_print_state(char *state, size_t state_cap, int *paused);
+int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t state_cap, int *paused);
+int oc_change_mode(const char *target, char *message, size_t message_cap);
+int oc_sync_remote_available(void);
+int oc_resolve_ipv4_host(const char *host, char *ip, size_t ip_cap);
+int oc_get_remote_host(char *host, size_t host_cap);
+int oc_sync_before_mode(const char *target);
+int oc_sync_item(const char *item, const char *mode);
+int oc_collect_synchronization(char **json, size_t *len);
+int oc_collect_dashboard(char **json, size_t *len);
+int oc_collect_external_host(char **json, size_t *len);
+int oc_collect_plugins(char **json, size_t *len);
+int oc_collect_plugin_report(int check, char **json, size_t *len);
+int oc_check_plugin_update(const char *id, char **json, size_t *len, int *status);
+void oc_handle_request(int fd, const char *peer, const char *request);
+#endif

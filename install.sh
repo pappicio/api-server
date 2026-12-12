@@ -29,10 +29,10 @@ PYTHON="/usr/data/python-hf/bin/python3"
 UPDATE_MODE=0
 [ "${1:-}" = "--update" ] && UPDATE_MODE=1
 
-echo "[API Server] Installing native plugin..."
+echo "[API Server] Installing native C plugin..."
 
-[ -f "$PLUGIN_DIR/scripts/api_server.py" ] || {
-    echo "[API Server] ERROR: api_server.py not found."
+[ -x "$PLUGIN_DIR/bin/api-server-native" ] || {
+    echo "[API Server] ERROR: native MIPS binary not found. Build it on Ubuntu with native/build-mipsel.sh first."
     exit 1
 }
 
