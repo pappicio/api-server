@@ -213,9 +213,22 @@
                 ? [plugin.id, `v${plugin.version}`, plugin.commit].filter(Boolean).join(" · ")
                 : plugin.id));
             card.appendChild(el("small", "", plugin.url || "Local only"));
+            if (plugin.installed) {
+                const own = fmtRam(plugin.ramKb);
+                const line = el("small", "oc-pl-ram", own ? `RAM ${own}` : "RAM: not running");
+                card.appendChild(line);
+                if (plugin.ramKb != null && plugin.ramTreeKb != null && plugin.ramTreeKb > plugin.ramKb + 256) {
+                    card.appendChild(el("small", "oc-pl-ram", `RAM with launched processes ${fmtRam(plugin.ramTreeKb)}`));
+                }
+            }
             grid.appendChild(card);
         }
         block.appendChild(grid);
+    }
+
+    function fmtRam(kb) {
+        if (kb == null || !isFinite(kb)) return "";
+        return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} kB`;
     }
 
     async function loadReport(check) {
