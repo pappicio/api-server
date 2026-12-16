@@ -462,8 +462,7 @@ See the repository license.
 
 On every `oc-plugin install` / `update`, if an SBC answers on Moonraker, the installer checks it:
 
-- if the SBC already runs the **oc-tunneled-mode-monitor** plugin (its dashboard answers `/api/sbc-plugins` on port 8765), nothing is done and nothing is asked;
-- otherwise it asks the SSH user, port and password and, in one SSH session (`scripts/sbc-bootstrap.sh`): removes the old Mode Monitor that earlier versions installed (`klipper-mode-monitor` systemd service and `~/klipper_mode_monitor`), installs the OC plugin manager for SBC (`oc-plugin`) if missing, then `oc-plugin install https://github.com/pappicio/oc-tunneled-mode-monitor.git` if the plugin is missing.
+- it asks the SSH user, port and password and, in one SSH session (`scripts/sbc-bootstrap.sh`): removes the old Mode Monitor that earlier versions installed (`klipper-mode-monitor` systemd service and `~/klipper_mode_monitor`), installs the OC plugin manager for SBC (`oc-plugin`) if missing, then `oc-plugin install https://github.com/pappicio/oc-tunneled-mode-monitor.git` if `~/printer_data/plugins/oc-tunneled-mode-monitor` does not exist.
 
 - uses it as Remote Host when none is set;
 - asks SBC SSH user (default `pi`), port (default `22`) and password;
