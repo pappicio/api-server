@@ -335,9 +335,13 @@
         return response.json();
     }
 
+    const SELF_HELP = "If it asks questions (SBC user, port, password), answer them over SSH on the Creator:\n  printf 'answer\\n' > /tmp/oc-api-plugin-job/input\n(an empty answer accepts the [default]).";
+
     // true if the job was started
     async function runJob(title, question, body) {
-        if (jobOpen || !window.confirm(`${title}\n\n${question}`)) return false;
+        const self = body.id === "api-server";
+        const warning = self ? `\n\nThis updates the API Server itself: it stops until the update ends, so this page cannot pass on your answers. ${SELF_HELP}` : "";
+        if (jobOpen || !window.confirm(`${title}\n\n${question}${warning}`)) return false;
         try {
             let result = await postJob("", body);
             if (result.need_force) {
@@ -436,8 +440,9 @@
                 }
                 status.textContent = /[:?\]]\s*$/.test(last) ? "Waiting for your answer…" : "Running…";
             } catch (_) {
-                // updating the API Server restarts it: the job keeps running, keep asking
-                status.textContent = "Waiting for the API Server…";
+                // updating the API Server stops it: the job keeps running, keep asking
+                status.textContent = "The API Server is restarting (its own update). " +
+                    "If the update asks something, answer over SSH: printf 'answer\\n' > /tmp/oc-api-plugin-job/input";
             }
             if (Date.now() < deadline) window.setTimeout(poll, 1000);
         };
