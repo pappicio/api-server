@@ -115,7 +115,13 @@ int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
     if(!strcmp(action,"update")||!strcmp(action,"force-update")){
         if(stat(dir,&st)||!S_ISDIR(st.st_mode)){reply(json,len,status,404,"{\"success\":false,\"error\":\"Plugin not installed\"}");return 0;}
         if(!strcmp(action,"update"))snprintf(cmd,sizeof(cmd),"'%s' update '%s'",manager_path(),id);
-        else snprintf(cmd,sizeof(cmd),"'%s' -C '%s' checkout -- . && '%s' update '%s'",git_path(),dir,manager_path(),id);
+        else snprintf(cmd,sizeof(cmd),
+            /* drop changes to tracked files, and delete the untracked ones that the update would bring
+               (git pull refuses to overwrite them); other untracked files (settings, data) stay */
+            "cd '%s' && G='%s' && $G fetch -q origin && B=$($G rev-parse --abbrev-ref HEAD) && $G checkout -- . && "
+            "$G ls-files --others --exclude-standard | while IFS= read -r f; do "
+            "$G cat-file -e \"origin/$B:$f\" 2>/dev/null && rm -f \"$f\" && echo \"removed $f (the update brings it)\"; done; "
+            "'%s' update '%s'",dir,git_path(),manager_path(),id);
     }else if(!strcmp(action,"install")){
         snprintf(cmd,sizeof(cmd),"'%s' install '%s'",manager_path(),id);
     }else if(!strcmp(action,"install-url")){
@@ -127,7 +133,10 @@ int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
         if(oc_get_mode(mode,sizeof(mode))!=0||oc_moonraker_print_state_for_mode(mode,state,sizeof(state),&paused)!=0){reply(json,len,status,200,"{\"success\":false,\"need_force\":true,\"error\":\"The print state cannot be read\"}");return 0;}
         if(!strcmp(state,"printing")||paused||!strcmp(state,"paused")){reply(json,len,status,409,"{\"success\":false,\"error\":\"The printer is printing: try again when it is idle\"}");return 0;}
     }
-    {char full[3000];snprintf(full,sizeof(full),"echo \"\\$ %s\"; %s",cmd,cmd);
+    /* the first line of the terminal: what runs, in words (the command itself has quotes and $) */
+    {char full[3000];snprintf(full,sizeof(full),"echo '$ oc-plugin %s %s'; %s",
+        !strcmp(action,"force-update")?"update (forced: local changes discarded)":!strcmp(action,"update")?"update":"install",
+        !strcmp(action,"install-url")?url:id,cmd);
      snprintf(meta,sizeof(meta),"%s %s\n",action,!strcmp(action,"install-url")?url:id);
      if(start(full,meta)!=0){reply(json,len,status,500,"{\"success\":false,\"error\":\"Cannot start the job\"}");return 0;}}
     reply(json,len,status,200,"{\"success\":true}");return 0;

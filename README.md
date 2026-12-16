@@ -181,7 +181,7 @@ The dashboard runs the official `oc-plugin` for you; it does not replace it:
 - **Install** (catalog plugins not installed yet): `oc-plugin install <id>`
 - **Install from URL** (any git repository): `oc-plugin install <url>`
 - **Update** (after *Check for updates* found one): `oc-plugin update <id>`
-- **Force Update** (the plugin has local changes): `git checkout -- .` in the plugin folder, then `oc-plugin update <id>`. Untracked files (settings, data) are kept.
+- **Force Update** (the plugin has local changes): `git checkout -- .` in the plugin folder; untracked files that the update brings too (git refuses to overwrite them) are deleted, the repository version replaces them; then `oc-plugin update <id>`. Other untracked files (settings, data) are kept.
 
 The job runs in a terminal on the Creator and its output is shown live, so an `install.sh` can ask questions (SSH host, user, password...): type the answer and press Enter; *hide (password)* turns on by itself when a password is asked, and the terminal does not echo it. **Ctrl+C** stops the job. One job runs at a time, never while printing, and it keeps running if the API Server is restarted by its own update. Requests need the `X-OC-Update: 1` header, so a page on another site cannot start a job.
 
