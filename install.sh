@@ -364,27 +364,9 @@ if [ -f "$PLUGIN_DIR/integration/opencreator-inject.js" ]; then
 fi
 
 # Mode Monitor on the SBC (skipped when no SBC answers).
-# The oc-tunneled-mode-monitor plugin replaces the copy bundled here: if the SBC already runs it
-# (its dashboard answers /api/sbc-plugins), installing the old one would bring back the
-# klipper-mode-monitor systemd service that the plugin removed. No SSH, no questions then.
-SBC_HAS_PLUGIN=0
-if [ -n "$REMOTE_HOST" ] && "$PYTHON" -I -c '
-import sys, urllib.request
-try:
-    with urllib.request.urlopen("http://%s:8765/api/sbc-plugins" % sys.argv[1], timeout=5) as r:
-        sys.exit(0 if r.status == 200 else 1)
-except Exception:
-    sys.exit(1)
-' "$REMOTE_HOST"; then
-    SBC_HAS_PLUGIN=1
-fi
-if [ "$SBC_HAS_PLUGIN" -eq 1 ]; then
-    echo "[API Server] SBC $REMOTE_HOST runs the oc-tunneled-mode-monitor plugin: bundled Mode Monitor not installed."
-else
-    OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
-        sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
-        echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
-fi
+OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
+    sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
+    echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
 
 # Restart API Server after installation or update.
 sh "$PLUGIN_DIR/restart.sh"
