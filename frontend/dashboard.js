@@ -6,6 +6,7 @@
     const PLUGINS_API = new URL("/api/plugins", document.currentScript.src).href;
     const REPORT_API = new URL("/api/plugins/report", document.currentScript.src).href;
     const SYNC_API = new URL("/api/synchronization", document.currentScript.src).href;
+    const JOB_API = new URL("/api/plugin-job", document.currentScript.src).href;
     let panel;
     let refreshTimer;
 
@@ -146,8 +147,11 @@
         ["upd", "To update", p => p.update === "update"],
         ["out", "Not in catalog", p => p.installed && !p.catalog],
         ["avail", "Available", p => !p.installed],
-        ["broken", "Broken", p => p.state === "BROKEN"]
+        ["broken", "Broken", p => p.state === "BROKEN"],
+        ["down", "Stopped", p => (p.services || []).some(x => x.state !== "running")]
     ];
+    let urlDraft = "";          // the URL being typed survives the dashboard refresh
+    let jobOpen = false;
     let report = null;
     let reportFilter = "all";
     let reportMessage = "";
@@ -168,6 +172,33 @@
         }
         bar.appendChild(el("span", "oc-pl-message", reportMessage));
         block.appendChild(bar);
+
+        // install any plugin by its git URL
+        const typing = document.activeElement && document.activeElement.id === "oc-pl-url"
+            ? document.activeElement.selectionStart : null;
+        const form = el("form", "oc-pl-install");
+        const url = el("input", "oc-modal-input");
+        url.type = "url";
+        url.id = "oc-pl-url";
+        url.placeholder = "https://github.com/user/plugin";
+        url.required = true;
+        url.value = urlDraft;
+        url.addEventListener("input", () => { urlDraft = url.value; });
+        const go = el("button", "oc-pl-button primary", "Install from URL");
+        go.type = "submit";
+        go.disabled = reportBusy;
+        form.append(url, go);
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            const value = url.value.trim();
+            if (!/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]+$/.test(value)) {
+                window.alert("Use a git URL like https://github.com/user/plugin");
+                return;
+            }
+            if (runJob("Install plugin", `oc-plugin install ${value}`, { action: "install-url", url: value })) urlDraft = "";
+        });
+        block.appendChild(form);
+        if (typing !== null) { url.focus(); url.setSelectionRange(typing, typing); }
         if (!report) return;
 
         const tiles = el("div", "oc-pl-tiles");
@@ -195,6 +226,9 @@
                 badges.appendChild(el("span", `oc-pl-badge ${color}`, text));
             if (!plugin.installed) {
                 badge("Not installed", "blue");
+                if (plugin.official) badge("Official", "green");
+                if (plugin.compatible === false)
+                    badge(`Only ${(plugin.modes || "").replace(/"/g, "").replace(/sbc/, "tunneled")}`, "gray");
             } else {
                 badge(plugin.state, plugin.state === "BROKEN" ? "red"
                     : plugin.state === "enabled" ? "green" : "gray");
@@ -205,6 +239,12 @@
                 if (plugin.update === "ahead") badge("Local ahead", "blue");
                 if (plugin.update === "unknown") badge("Cannot check", "gray");
                 if (plugin.dirty) badge("Modified locally", "red");
+                for (const sv of plugin.services || []) {
+                    const label = { running: "Running", crashing: "Crashing", stopped: "Stopped", disabled: "Disabled" }[sv.state] || sv.state;
+                    const b = badge((plugin.services.length > 1 ? sv.name + ": " : "") + label,
+                        sv.state === "running" ? "green" : sv.state === "disabled" ? "gray" : "red");
+                    if (sv.detail) b.title = sv.detail;
+                }
             }
             card.appendChild(el("h4", "", plugin.name));
             card.appendChild(badges);
@@ -220,7 +260,32 @@
                 if (plugin.ramKb != null && plugin.ramTreeKb != null && plugin.ramTreeKb > plugin.ramKb + 256) {
                     card.appendChild(el("small", "oc-pl-ram", `RAM with launched processes ${fmtRam(plugin.ramTreeKb)}`));
                 }
+                for (const sv of plugin.services || []) if (sv.state === "crashing" && sv.detail)
+                    card.appendChild(el("p", "oc-pl-warning", `${sv.name}: ${sv.detail}`));
             }
+            const actions = el("div", "oc-pl-actions");
+            const add = (label, cls, title, question, body) => {
+                const b = el("button", cls, label);
+                b.type = "button";
+                b.disabled = reportBusy;
+                b.addEventListener("click", () => runJob(title, question, body));
+                actions.appendChild(b);
+            };
+            if (!plugin.installed && plugin.note) card.appendChild(el("p", "oc-pl-note", plugin.note));
+            if (!plugin.installed && plugin.author) card.appendChild(el("small", "", `By ${plugin.author}`));
+            if (!plugin.installed) {
+                add("Install", "oc-pl-button primary", `Install ${plugin.name}`, `oc-plugin install ${plugin.id}`,
+                    { action: "install", id: plugin.id });
+            } else {
+                if (plugin.update === "update")
+                    add("Update", "oc-pl-button primary", `Update ${plugin.name}`, `oc-plugin update ${plugin.id}`,
+                        { action: "update", id: plugin.id });
+                if (plugin.dirty)
+                    add("Force Update", "oc-pl-button danger", `Force update ${plugin.name}`,
+                        `Discards the local changes to the tracked files of ${plugin.id}, then oc-plugin update. Untracked files (settings, data) are kept.`,
+                        { action: "force-update", id: plugin.id });
+            }
+            if (actions.childNodes.length) card.appendChild(actions);
             grid.appendChild(card);
         }
         block.appendChild(grid);
@@ -251,7 +316,129 @@
         drawPlugins();
     }
 
-    // Information only: the dashboard cannot install, update or remove plugins.
+    // ---- plugin jobs: oc-plugin runs in a terminal on the Creator, its questions are answered here ----
+    function modal(title) {
+        const back = el("div", "oc-modal");
+        const box = el("div", "oc-modal-box");
+        box.appendChild(el("strong", "", title));
+        back.appendChild(box);
+        document.body.appendChild(back);
+        return { back, box };
+    }
+
+    async function postJob(path, body) {
+        const response = await fetch(JOB_API + path, {
+            method: "POST",
+            headers: { "X-OC-Update": "1", "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        return response.json();
+    }
+
+    // true if the job was started
+    async function runJob(title, question, body) {
+        if (jobOpen || !window.confirm(`${title}\n\n${question}`)) return false;
+        try {
+            let result = await postJob("", body);
+            if (result.need_force) {
+                if (!window.confirm("The print state cannot be read.\nAre you sure the printer is not printing?")) return false;
+                result = await postJob("", { ...body, force: "1" });
+            }
+            if (!result.success) throw new Error(result.error || "Failed");
+            showJob(title);
+            return true;
+        } catch (error) {
+            window.alert(error.message);
+            return false;
+        }
+    }
+
+    // terminal output: no carriage returns or colour codes
+    const cleanTerm = text => text
+        .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+        .replace(/\x1b\][^\x07]*\x07/g, "")
+        .replace(/\r+\n/g, "\n")
+        .replace(/[^\n]*\r(?!\n)/g, "");
+
+    function showJob(title) {
+        jobOpen = true;
+        const { back, box } = modal(title);
+        box.classList.add("oc-term-box");
+        const status = el("p", "", "Running…");
+        const output = el("pre", "oc-term", "");
+        const form = el("form", "oc-term-input");
+        const input = el("input", "oc-modal-input");
+        input.type = "text";
+        input.placeholder = "answer, then Enter (an empty Enter accepts the [default])";
+        input.autocomplete = "off";
+        const hide = el("label", "oc-term-hide");
+        const hideBox = el("input");
+        hideBox.type = "checkbox";
+        hideBox.addEventListener("change", () => { input.type = hideBox.checked ? "password" : "text"; input.focus(); });
+        hide.append(hideBox, document.createTextNode(" hide (password)"));
+        const send = el("button", "oc-pl-button primary", "Send");
+        send.type = "submit";
+        const ctrlc = el("button", "oc-pl-button danger", "Ctrl+C");
+        ctrlc.type = "button";
+        ctrlc.addEventListener("click", () => sendInput("\x03"));
+        form.append(input, hide, send, ctrlc);
+        let closed = false, running = true;
+        const closeBtn = el("button", "oc-pl-button", "Close");
+        closeBtn.type = "button";
+        closeBtn.addEventListener("click", () => {
+            if (running && !window.confirm("The job is still running on the Creator.\nClose this window anyway? (it keeps running)")) return;
+            closed = true;
+            jobOpen = false;
+            back.remove();
+            loadReport(false);
+        });
+        box.append(status, output, form, closeBtn);
+
+        async function sendInput(text) {
+            try {
+                const result = await postJob("/input", { text });
+                if (!result.success) status.textContent = result.error;
+            } catch (error) {
+                status.textContent = "Cannot send: " + error.message;
+            }
+        }
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            const text = input.value;
+            input.value = "";
+            sendInput(text);      // a hidden password is not echoed by the terminal either
+            input.focus();
+        });
+        input.focus();
+
+        const deadline = Date.now() + 30 * 60000;
+        const poll = async () => {
+            if (closed) return;
+            try {
+                const response = await fetch(JOB_API, { cache: "no-store" });
+                const result = await response.json();
+                const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+                output.textContent = cleanTerm(result.log || "");
+                if (atBottom) output.scrollTop = output.scrollHeight;
+                const last = output.textContent.split("\n").pop();
+                if (/password|passphrase/i.test(last) && !hideBox.checked) { hideBox.checked = true; input.type = "password"; }
+                if (!result.running) {
+                    running = false;
+                    form.remove();
+                    status.textContent = result.exit_code === 0 ? "Completed." : `Failed (exit code ${result.exit_code ?? "unknown"}).`;
+                    status.className = result.exit_code === 0 ? "oc-good" : "oc-bad";
+                    return;
+                }
+                status.textContent = /[:?\]]\s*$/.test(last) ? "Waiting for your answer…" : "Running…";
+            } catch (_) {
+                // updating the API Server restarts it: the job keeps running, keep asking
+                status.textContent = "Waiting for the API Server…";
+            }
+            if (Date.now() < deadline) window.setTimeout(poll, 1000);
+        };
+        poll();
+    }
+
     function renderPlugins(parent) {
         section(parent, "Community Projects").id = "oc-plugins";
         drawPlugins();

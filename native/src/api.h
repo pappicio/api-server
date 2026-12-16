@@ -20,5 +20,8 @@ int oc_collect_external_host(char **json, size_t *len);
 int oc_collect_plugins(char **json, size_t *len);
 int oc_collect_plugin_report(int check, char **json, size_t *len);
 int oc_check_plugin_update(const char *id, char **json, size_t *len, int *status);
+int oc_plugin_job_start(const char *body, char **json, size_t *len, int *status);
+int oc_plugin_job_status(char **json, size_t *len);
+int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status);
 void oc_handle_request(int fd, const char *peer, const char *request);
 #endif

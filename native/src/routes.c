@@ -76,6 +76,15 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (update_pitemp(request,fd) != 0) { json_error(fd,400,"Bad Request","Invalid temperature value"); return; }
             return;
         }
+        if (!strcmp(path,"/api/plugin-job") || !strcmp(path,"/api/plugin-job/input")) {
+            /* the custom header makes a browser on another site ask first (CORS), and we never say yes */
+            char guard[8], *data=NULL; size_t len=0; int status=500; const char *body=strstr(request,"\r\n\r\n");
+            if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+            body = body ? body+4 : "";
+            int rc = !strcmp(path,"/api/plugin-job") ? oc_plugin_job_start(body,&data,&len,&status) : oc_plugin_job_input(body,&data,&len,&status);
+            if (rc!=0 || !data) { json_error(fd,500,"Internal Server Error","Plugin job failed"); return; }
+            send_response(fd,status,status==200?"OK":status==409?"Conflict":status==404?"Not Found":status==403?"Forbidden":"Bad Request","application/json; charset=utf-8",data,len); free(data); return;
+        }
         if (!strncmp(path,"/api/plugins/",13)) {
             const char *id=path+13; const char *suffix="/check-updates"; size_t ilen=strlen(id),slen=strlen(suffix);
             if (ilen<=slen || strcmp(id+ilen-slen,suffix)) { json_error(fd,404,"Not Found","Endpoint not found"); return; }
@@ -124,6 +133,11 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/")) { serve_asset(fd,"index.html","text/html; charset=utf-8"); return; }
     if (!strcmp(path,"/dashboard.js")) { serve_asset(fd,"dashboard.js","application/javascript; charset=utf-8"); return; }
     if (!strcmp(path,"/dashboard.css")) { serve_asset(fd,"dashboard.css","text/css; charset=utf-8"); return; }
+    if (!strcmp(path,"/api/plugin-job")) {
+        char *data=NULL; size_t len=0;
+        if (oc_plugin_job_status(&data,&len) != 0) { json_error(fd,500,"Internal Server Error","Unable to read the plugin job"); return; }
+        send_response(fd,200,"OK","application/json; charset=utf-8",data,len); free(data); return;
+    }
     if (!strcmp(path,"/api/plugins")) {
         char *data=NULL; size_t len=0;
         if (oc_collect_plugins(&data,&len) != 0) { json_error(fd,500,"Internal Server Error","Unable to collect plugins"); return; }

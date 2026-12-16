@@ -163,7 +163,31 @@ Plugin manifests use the `opencreator-plugin.json` format.
 
 The dashboard can present installed plugin information and available version/update information.
 
-Plugin installation, updating and removal remain the responsibility of the official OpenCreator Plugin Manager. The API Server does not replace or modify the plugin manager.
+Each card also shows the state of the plugin's `service` startup items, read the same way `oc-plugin status` does (pid file in `plugins/.run`, the runner's marker in `/proc`, the last `===` line of its log in `/tmp`):
+
+| Badge | Meaning |
+|---|---|
+| Running | the service is up |
+| Crashing | it keeps exiting and oc-plugin keeps restarting it; the last error line is shown on the card |
+| Stopped | not running |
+| Disabled | the plugin is disabled (`oc-plugin enable <id>`) |
+
+Items of type `once` run at boot and exit by design: they are not watched. The **Stopped** filter lists the plugins with a service that is not running.
+
+### Installing and updating plugins
+
+The dashboard runs the official `oc-plugin` for you; it does not replace it:
+
+- **Install** (catalog plugins not installed yet): `oc-plugin install <id>`
+- **Install from URL** (any git repository): `oc-plugin install <url>`
+- **Update** (after *Check for updates* found one): `oc-plugin update <id>`
+- **Force Update** (the plugin has local changes): `git checkout -- .` in the plugin folder, then `oc-plugin update <id>`. Untracked files (settings, data) are kept.
+
+The job runs in a terminal on the Creator and its output is shown live, so an `install.sh` can ask questions (SSH host, user, password...): type the answer and press Enter; *hide (password)* turns on by itself when a password is asked, and the terminal does not echo it. **Ctrl+C** stops the job. One job runs at a time, never while printing, and it keeps running if the API Server is restarted by its own update. Requests need the `X-OC-Update: 1` header, so a page on another site cannot start a job.
+
+The catalog is read from the opencreator-fs checkout on the Creator (`/usr/data/opencreator/opencreator-fs/fs/usr/data/opencreator/plugin-manager/catalog.json`, falling back to the plugin manager's own copy), so the **Available** filter lists every catalog plugin that is not installed, with its note and an **Install** button. Plugins whose `requires.modes` does not include the current mode (`soc`, or `sbc` on a tunneled printer) show *Only soc* / *Only tunneled* (oc-plugin itself decides whether they can be installed).
+
+Check for updates uses `git ls-remote` (no GitHub API, no rate limit), also for plugins installed from a URL that are not in the catalog.
 
 ## Script Runner
 

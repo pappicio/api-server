@@ -3,7 +3,7 @@
 CC ?= cc
 CFLAGS ?= -Os -Wall -Wextra -Werror -std=c99
 LDFLAGS ?= -pthread
-SRC = src/main.c src/routes.c src/config.c src/moonraker.c src/sync.c src/dashboard.c src/plugins.c
+SRC = src/main.c src/routes.c src/config.c src/moonraker.c src/sync.c src/dashboard.c src/plugins.c src/jobs.c
 .PHONY: all host mipsel test clean
 all: host
 host: build/api-server-native
@@ -13,6 +13,6 @@ build/api-server-native: $(SRC) src/api.h
 mipsel:
 	./build-mipsel.sh
 test: host
-	./tests/test-host.sh
+	sh ./tests/test-host.sh && sh ./tests/test-jobs.sh
 clean:
 	rm -f build/api-server-native build/api-server-native-mipsel build/api-server-native-asan

@@ -526,3 +526,21 @@ body {
 @media (max-width: 799px) { .oc-info-card { grid-template-columns: minmax(0, 1fr); } }
 .oc-info-card .oc-value { white-space: nowrap; overflow-wrap: normal; }
 .oc-pl-card small.oc-pl-ram { color: #60a5fa; }
+
+/* plugin actions and job terminal */
+.oc-pl-button.danger { background: #7f1d1d; border-color: #b91c1c; color: #fff; }
+.oc-pl-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.oc-pl-warning { color: #ffb15c !important; }
+.oc-pl-install { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.oc-pl-install .oc-modal-input { flex: 1 1 260px; }
+.oc-modal { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+.oc-modal-box { display: flex; flex-direction: column; gap: 10px; width: min(520px, 94vw); padding: 18px; border: 1px solid #2d3745; border-radius: 10px; background: #1a2029; color: #e5e7eb; }
+.oc-modal-input { padding: 9px 10px; border: 1px solid #2d3745; border-radius: 6px; background: #0f141b; color: #e5e7eb; font: inherit; }
+.oc-term-box { width: min(900px, 96vw); }
+.oc-term { margin: 0; height: 55vh; overflow: auto; padding: 10px; border-radius: 6px; background: #05080c; color: #d1fae5; font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.oc-term-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.oc-term-input .oc-modal-input { flex: 1 1 260px; }
+.oc-term-hide { color: #94a3b8; font-size: 13px; }
+.oc-term-box .oc-good { color: #4ade80; }
+.oc-term-box .oc-bad { color: #f87171; }
+.oc-pl-card p.oc-pl-note { font-size: 13px; color: #cbd5e1; border-left: 2px solid #3487e8; padding-left: 8px; }

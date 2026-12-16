@@ -14,7 +14,7 @@ mkdir -p "$ROOT/build"
     -mabi=32 -march=mips32r2 -EL -mnan=2008 -pthread \
     "$ROOT/src/main.c" "$ROOT/src/routes.c" "$ROOT/src/config.c" \
     "$ROOT/src/moonraker.c" "$ROOT/src/sync.c" "$ROOT/src/dashboard.c" \
-    "$ROOT/src/plugins.c" -o "$OUTPUT"
+    "$ROOT/src/plugins.c" "$ROOT/src/jobs.c" -o "$OUTPUT"
 "$FILE" "$OUTPUT"
     HEADER=$("$READELF" -h "$OUTPUT")
     printf '%s\n' "$HEADER" | grep -q 'Class:.*ELF32'
