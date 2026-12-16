@@ -24,6 +24,7 @@ update|install)
     printf 'Password: '; stty -echo 2>/dev/null; read pw; stty echo 2>/dev/null; echo
     echo "host=${host:-default} pwlen=${#pw}"
     [ "$2" = slow ] && sleep 30
+    [ "$2" = daemon ] && { sleep 60 & }      # a service started by oc-plugin that keeps the terminal
     exit 3 ;;
 esac
 EOF
@@ -99,4 +100,16 @@ post /api/plugin-job/input '{"text":"x"}' >/dev/null
 wait_for '"running":false'
 curl -s $B/api/plugin-job | grep -q 'host=default' || fail "answers after restart"
 echo "PASS job survives server restart"
+mkdir -p "$TMP/plugins/daemon"
+post /api/plugin-job '{"action":"update","id":"daemon"}' >/dev/null
+wait_for 'opencreatorsbc.local\]: '
+post /api/plugin-job/input '{"text":""}' >/dev/null; sleep 0.3
+post /api/plugin-job/input '{"text":""}' >/dev/null
+wait_for '"running":false'
+curl -s $B/api/plugin-job | grep -q '"exit_code":3' || fail "job with a background service"
+post /api/plugin-job '{"action":"update","id":"demo"}' | grep -q '"success":true' || fail "next job after a background service"
+wait_for 'opencreatorsbc.local\]: '
+post /api/plugin-job/input '{"text":"\u0003"}' >/dev/null
+wait_for '"running":false'
+echo "PASS job ends even if a service keeps the terminal"
 echo "ALL JOB TESTS PASSED"

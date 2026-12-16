@@ -46,6 +46,8 @@ static void runner(const char*cmd){
     for(int fd=3;fd<1024;fd++)close(fd);
     {int nul=open("/dev/null",O_RDWR);if(nul>=0){dup2(nul,0);dup2(nul,1);dup2(nul,2);if(nul>2)close(nul);}}
     setsid();signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);signal(SIGCHLD,SIG_DFL);
+    /* not from the plugin folder: the dashboard counts what runs there as the API Server's RAM */
+    if(chdir("/")!=0){}
     jpath(p,sizeof(p),"log");logfd=open(p,O_WRONLY|O_CREAT|O_TRUNC|O_APPEND,0600);
     jpath(p,sizeof(p),"input");unlink(p);mkfifo(p,0600);in=open(p,O_RDWR|O_NONBLOCK);
     master=posix_openpt(O_RDWR|O_NOCTTY);
@@ -65,17 +67,24 @@ static void runner(const char*cmd){
     if(child<0){write_text("exit","126\n");_exit(1);}
     {char t[32];snprintf(t,sizeof(t),"%d\n",(int)child);write_text("child",t);}
     char buf[4096];size_t written=0;int status=0;
+    /* The job ends when the shell exits. Do not wait for the terminal to close: a service that
+       oc-plugin (re)starts can inherit it and keep it open for ever. After the exit, the output
+       still queued is read until the terminal stays quiet for a moment. */
+    int done=0,quiet=0;
     for(;;){
         struct pollfd f[2]={{master,POLLIN,0},{in,POLLIN,0}};
-        if(poll(f,2,1000)<0){if(errno==EINTR)continue;break;}
-        if(f[1].revents&POLLIN){ssize_t n=read(in,buf,sizeof(buf));if(n>0)(void)!write(master,buf,(size_t)n);}
+        int r=poll(f,2,done?200:1000);
+        if(r<0){if(errno==EINTR)continue;break;}
+        if(!done&&waitpid(child,&status,WNOHANG)==child)done=1;
+        if(f[1].revents&POLLIN){ssize_t n=read(in,buf,sizeof(buf));if(n>0&&!done)(void)!write(master,buf,(size_t)n);}
         if(f[0].revents&(POLLIN|POLLHUP|POLLERR)){
             ssize_t n=read(master,buf,sizeof(buf));
-            if(n<=0){if(n<0&&errno==EINTR)continue;break;}   /* EIO: the shell and its children closed the terminal */
+            if(n<=0){if(n<0&&errno==EINTR)continue;break;}   /* EIO: nobody has the terminal open any more */
             if(written<JOB_LOG_MAX){size_t k=(size_t)n;if(written+k>JOB_LOG_MAX)k=JOB_LOG_MAX-written;(void)!write(logfd,buf,k);written+=k;}
-        }
+            quiet=0;
+        }else if(done&&++quiet>=5)break;
     }
-    while(waitpid(child,&status,0)<0&&errno==EINTR){}
+    if(!done)while(waitpid(child,&status,0)<0&&errno==EINTR){}
     {char t[32];snprintf(t,sizeof(t),"%d\n",WIFEXITED(status)?WEXITSTATUS(status):128+(WIFSIGNALED(status)?WTERMSIG(status):0));write_text("exit",t);}
     jpath(p,sizeof(p),"input");unlink(p);
     _exit(0);

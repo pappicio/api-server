@@ -344,6 +344,11 @@
                 if (!window.confirm("The print state cannot be read.\nAre you sure the printer is not printing?")) return false;
                 result = await postJob("", { ...body, force: "1" });
             }
+            if (!result.success && /still running/.test(result.error || "")) {
+                // e.g. its window was closed while it waited for an answer: show it again
+                showJob("Running job");
+                return false;
+            }
             if (!result.success) throw new Error(result.error || "Failed");
             showJob(title);
             return true;
