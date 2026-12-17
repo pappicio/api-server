@@ -258,7 +258,7 @@
                 const line = el("small", "oc-pl-ram", own ? `RAM ${own}` : "RAM: not running");
                 card.appendChild(line);
                 if (plugin.ramKb != null && plugin.ramTreeKb != null && plugin.ramTreeKb > plugin.ramKb + 256) {
-                    card.appendChild(el("small", "oc-pl-ram", `RAM with launched processes ${fmtRam(plugin.ramTreeKb)}`));
+                    card.appendChild(el("small", "oc-pl-ram", `RAM with libraries and launched processes ${fmtRam(plugin.ramTreeKb)}`));
                 }
                 for (const sv of plugin.services || []) if (sv.state === "crashing" && sv.detail)
                     card.appendChild(el("p", "oc-pl-warning", `${sv.name}: ${sv.detail}`));
