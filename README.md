@@ -460,7 +460,9 @@ See the repository license.
 
 ## Mode Monitor on the SBC (automatic)
 
-On every `oc-plugin install` / `update`, if an SBC answers on Moonraker, the installer checks it:
+On every `oc-plugin install` / `update` the installer first installs the **opencreator-mdns** plugin on the Creator if it is missing (with `OC_MDNS_NO_PEER=1`, so it does not open its own SSH to the SBC; a failure, e.g. no Entware, is only a warning).
+
+Then, if an SBC answers on Moonraker, the installer checks it:
 
 - it asks the SSH user, port and password and, in one SSH session (`scripts/sbc-bootstrap.sh`): removes the old Mode Monitor that earlier versions installed (`klipper-mode-monitor` systemd service and `~/klipper_mode_monitor`), installs the OC plugin manager for SBC (`oc-plugin`) if missing, then `oc-plugin install https://github.com/pappicio/oc-tunneled-mode-monitor.git` if `~/printer_data/plugins/oc-tunneled-mode-monitor` does not exist.
 

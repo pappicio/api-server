@@ -25,3 +25,9 @@ mkdir -p "$ROOT/build"
     PROGRAMS=$("$READELF" -l "$OUTPUT")
     printf '%s\n' "$PROGRAMS" | grep -q '/lib/ld-linux-mipsn8.so.1'
 echo "Built Creator 5 native backend: $OUTPUT"
+# only now, after every check above passed: the binary the plugin runs
+BIN="$ROOT/../bin/api-server-native"
+mkdir -p "$ROOT/../bin"
+cp "$OUTPUT" "$BIN"
+chmod 755 "$BIN"
+echo "Installed: $(cd "$ROOT/../bin" && pwd)/api-server-native"

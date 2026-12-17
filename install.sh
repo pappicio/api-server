@@ -363,6 +363,20 @@ if [ -f "$PLUGIN_DIR/integration/opencreator-inject.js" ]; then
     chmod 644 "$PLUGIN_DIR/integration/opencreator-inject.js"
 fi
 
+# mDNS on the Creator: opencreator-mdns plugin, if missing. OC_MDNS_NO_PEER=1: its own SBC step
+# (another SSH, another password) is not needed, the SBC step below covers the SBC side. Never fatal.
+MDNS_URL="https://github.com/pappicio/opencreator-mdns.git"
+OCP=$(command -v oc-plugin 2>/dev/null || echo /usr/data/opencreator/plugin-manager/oc-plugin)
+if [ -d /usr/data/opencreator/plugins/opencreator-mdns ]; then
+    echo "[API Server] opencreator-mdns already installed."
+elif [ -x "$OCP" ]; then
+    echo "[API Server] Installing opencreator-mdns (mDNS names opencreatorsoc.local / opencreatorsbc.local)..."
+    OC_MDNS_NO_PEER=1 "$OCP" install "$MDNS_URL" ||
+        echo "[API Server] WARNING: opencreator-mdns not installed (it needs Entware). The API Server works without it."
+else
+    echo "[API Server] WARNING: oc-plugin not found, opencreator-mdns not installed."
+fi
+
 # Mode Monitor on the SBC (skipped when no SBC answers).
 OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
     sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
