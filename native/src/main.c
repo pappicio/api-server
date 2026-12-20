@@ -51,10 +51,9 @@ int main(void) {
         client_ctx *ctx = calloc(1, sizeof(*ctx)); pthread_t thread;
         if (!ctx) { close(fd); continue; }
         ctx->fd=fd; inet_ntop(AF_INET,&client.sin_addr,ctx->peer,sizeof(ctx->peer));
-        pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
-        pthread_attr_setstacksize(&at,512*1024); /* default 8 MB; the largest handler (plugins, 64 KB buffers) stays well under this */
-        if (pthread_create(&thread,&at,serve_client,ctx) != 0) { pthread_attr_destroy(&at); free(ctx); close(fd); continue; }
-        pthread_attr_destroy(&at);
+        /* default 8 MB stack: /api/plugins keeps about 1.4 MB of arrays on the stack */
+        if (pthread_create(&thread,NULL,serve_client,ctx) != 0) { free(ctx); close(fd); continue; }
+        pthread_detach(thread);
     }
     if (server_fd >= 0) close(server_fd);
     return 0;
