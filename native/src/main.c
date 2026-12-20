@@ -2,6 +2,7 @@
 #include "api.h"
 #include <arpa/inet.h>
 #include <errno.h>
+#include <malloc.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -29,11 +30,15 @@ static void *serve_client(void *arg) {
     (void)setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
     while(used<REQUEST_MAX){n=read(fd,req+used,REQUEST_MAX-used);if(n<=0)break;used+=(size_t)n;req[used]='\0';char *sep=strstr(req,"\r\n\r\n");if(sep){header_len=(size_t)(sep-req)+4;body_len=request_body_length(req);if(body_len>REQUEST_MAX-header_len)break;target_len=header_len+body_len;if(used>=target_len)break;}}
     if(used){req[used]='\0';oc_handle_request(fd,peer,req);}
-    close(fd); return NULL;
+    close(fd);
+    malloc_trim(0); /* give the request/response buffers back to the system */
+    return NULL;
 }
 int main(void) {
     int one=1; struct sockaddr_in addr;
     signal(SIGINT,stop_server); signal(SIGTERM,stop_server);
+    /* one heap for all threads: each client thread would otherwise keep its own arena */
+    mallopt(M_ARENA_MAX,1); mallopt(M_TRIM_THRESHOLD,64*1024);
     server_fd=socket(AF_INET,SOCK_STREAM,0); if(server_fd<0){perror("socket");return 1;}
     setsockopt(server_fd,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one)); memset(&addr,0,sizeof(addr));
     addr.sin_family=AF_INET; addr.sin_addr.s_addr=htonl(INADDR_ANY); addr.sin_port=htons(LISTEN_PORT);
@@ -46,8 +51,10 @@ int main(void) {
         client_ctx *ctx = calloc(1, sizeof(*ctx)); pthread_t thread;
         if (!ctx) { close(fd); continue; }
         ctx->fd=fd; inet_ntop(AF_INET,&client.sin_addr,ctx->peer,sizeof(ctx->peer));
-        if (pthread_create(&thread,NULL,serve_client,ctx) != 0) { free(ctx); close(fd); continue; }
-        pthread_detach(thread);
+        pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&at,512*1024); /* default 8 MB; the largest handler (plugins, 64 KB buffers) stays well under this */
+        if (pthread_create(&thread,&at,serve_client,ctx) != 0) { pthread_attr_destroy(&at); free(ctx); close(fd); continue; }
+        pthread_attr_destroy(&at);
     }
     if (server_fd >= 0) close(server_fd);
     return 0;
