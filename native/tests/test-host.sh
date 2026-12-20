@@ -125,9 +125,24 @@ assert data["firmware_res"]["files"]["extruder.json"]["exists"] is True
 PYJSON
 chmod 755 "$TMP/base/tunneled/tunneled.sh"
 curl -fsS -X POST http://127.0.0.1:17125/state/unavailable >/dev/null
+# zsafe: tunneled -> soc copies the SBC flag to the Creator
+rm -f "$TMP/base/klipper/config/zsafe_last_z.json"
+curl -fsS -X POST http://127.0.0.1:17126/test/set-zsafe -d '{"z": 245.0}' >/dev/null
 [ "$(curl -sS -o "$TMP/mode-unavailable" -w '%{http_code}' -X POST http://127.0.0.1:8765/api/mode/soc)" = 200 ]
 grep -q 'Mode changed to soc' "$TMP/mode-unavailable"
 [ ! -x "$TMP/base/tunneled/tunneled.sh" ]
+grep -q '"z": 245.0' "$TMP/base/klipper/config/zsafe_last_z.json"
+# zsafe: soc -> tunneled with no Creator flag deletes the SBC one
+rm -f "$TMP/base/klipper/config/zsafe_last_z.json"
+curl -fsS -X POST http://127.0.0.1:17125/state/idle >/dev/null
+[ "$(curl -sS -o "$TMP/mode-tunneled" -w '%{http_code}' -X POST http://127.0.0.1:8765/api/mode/tunneled)" = 200 ]
+[ "$(curl -fsS http://127.0.0.1:17126/test/zsafe)" = none ]
+# zsafe: soc -> tunneled with a Creator flag copies it to the SBC
+chmod 644 "$TMP/base/tunneled/tunneled.sh"
+printf '{"z": 250.5}' > "$TMP/base/klipper/config/zsafe_last_z.json"
+[ "$(curl -sS -o "$TMP/mode-tunneled2" -w %{http_code} -X POST http://127.0.0.1:8765/api/mode/tunneled)" = 200 ]
+[ "$(curl -fsS http://127.0.0.1:17126/test/zsafe)" = '{"z": 250.5}' ]
+curl -fsS -X POST http://127.0.0.1:17125/state/unavailable >/dev/null
 curl -fsS -X POST http://127.0.0.1:17125/state/idle >/dev/null
 chmod 755 "$TMP/base/tunneled/tunneled.sh"
 curl -fsS -X POST http://127.0.0.1:17125/state/malformed >/dev/null
@@ -142,4 +157,4 @@ grep -q 'http://127.0.0.1:8765/dashboard.js?view=plugins' "$TMP/go-blocked"
 grep -q '5000' "$TMP/go-blocked"
 [ -x "$TMP/base/tunneled/tunneled.sh" ]
 
-echo 'PASS: dashboard, plugins, APIs, mode safety, bidirectional sync and firmwareRes tests'
+echo 'PASS: dashboard, plugins, APIs, mode safety, bidirectional sync, firmwareRes and zsafe tests'

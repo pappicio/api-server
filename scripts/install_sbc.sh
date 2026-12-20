@@ -20,8 +20,10 @@ printf "SBC SSH port [22]: " >/dev/tty; read -r P </dev/tty; P="${P:-22}"
 case "$P" in ''|*[!0-9]*) echo "[API Server] WARNING: invalid port."; exit 1;; esac
 case "$U" in ''|*[!A-Za-z0-9._-]*) echo "[API Server] WARNING: invalid user."; exit 1;; esac
 
-# One SSH session with a terminal (sudo may ask the password): the bootstrap removes the old
-# Mode Monitor, installs oc-plugin if missing, then the oc-tunneled-mode-monitor plugin if missing.
+# One SSH session with a terminal (sudo may ask the password): the bootstrap removes old leftovers,
+# installs/updates oc-plugin, then installs/updates oc-tunneled-mdns and oc-tunneled-mode-monitor.
 B64="$("$PYTHON" -I -c 'import base64,sys;print(base64.b64encode(open(sys.argv[1],"rb").read()).decode())' "$PLUGIN_DIR/scripts/sbc-bootstrap.sh")"
-ssh -tt -p "$P" "$U@$SBC_IP" "echo $B64 | base64 -d > /tmp/oc-sbc-bootstrap.sh && sh /tmp/oc-sbc-bootstrap.sh; rc=\$?; rm -f /tmp/oc-sbc-bootstrap.sh; exit \$rc" ||
+CH="${OC_CREATOR_HOST:-}"
+case "$CH" in *[!A-Za-z0-9.-]*) CH="";; esac
+ssh -tt -p "$P" "$U@$SBC_IP" "echo $B64 | base64 -d > /tmp/oc-sbc-bootstrap.sh && sh /tmp/oc-sbc-bootstrap.sh $CH; rc=\$?; rm -f /tmp/oc-sbc-bootstrap.sh; exit \$rc" ||
     { echo "[API Server] WARNING: SBC setup failed."; exit 1; }

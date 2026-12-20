@@ -5,6 +5,7 @@ state = {
     "tool": b"Total: 10\nT0: 1\nT1: 2\nT2: 3\nT3: 4\n",
     "nozzle": {"nozzle_seconds_t0": 11, "nozzle_seconds_t1": 22, "nozzle_seconds_t2": 33, "nozzle_seconds_t3": 44},
     "firmware": {"extruder.json": (b'{"remote":2}', 1700000000000000000), "zoffset.json": None},
+    "zsafe": None,
 }
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
@@ -19,6 +20,12 @@ class Handler(BaseHTTPRequestHandler):
             for name, item in state["firmware"].items():
                 files[name] = {"exists": False, "mtime_ns": None, "data": None} if item is None else {"exists": True, "mtime_ns": item[1], "data": base64.b64encode(item[0]).decode()}
             self.send(200, json.dumps({"success": True, "files": files}).encode()); return
+        if self.path == "/api/zsafe":
+            if state["zsafe"] is None: self.send(404, b'{"success":false,"exists":false}')
+            else: self.send(200, state["zsafe"])
+            return
+        if self.path == "/test/zsafe":
+            self.send(200, state["zsafe"] or b"none", "text/plain"); return
         if self.path == "/test/state":
             data = {k: (base64.b64encode(v[0]).decode() if v else None) for k,v in state["firmware"].items()}
             self.send(200, json.dumps(data).encode()); return
@@ -30,6 +37,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/firmware_res":
             p = json.loads(body); state["firmware"][p["filename"]] = (base64.b64decode(p["data"]), p["mtime_ns"])
             self.send(200, json.dumps({"success":True,"filename":p["filename"]}).encode()); return
+        if self.path == "/api/zsafe": state["zsafe"] = body; self.send(200, b'{"success":true}'); return
+        if self.path == "/test/set-zsafe": state["zsafe"] = body or None; self.send(200, b'{}'); return
         if self.path == "/test/set-firmware":
             p = json.loads(body); state["firmware"][p["filename"]] = (p["data"].encode(), 1700000000123456789)
             self.send(200, b'{}'); return
@@ -42,5 +51,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/test/set-invalid-tool":
             state["tool"] = b"Total: invalid\n"
             self.send(200, b'{}'); return
+        self.send(404, b'{}')
+    def do_DELETE(self):
+        if self.path == "/api/zsafe": state["zsafe"] = None; self.send(200, b'{"success":true}'); return
         self.send(404, b'{}')
 HTTPServer(("127.0.0.1", 17126), Handler).serve_forever()

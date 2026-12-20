@@ -107,3 +107,58 @@ done:
 int oc_moonraker_print_state(char *state, size_t state_cap, int *paused) {
     return oc_moonraker_print_state_for_mode("soc", state, state_cap, paused);
 }
+
+/* Run a short G-code on the Moonraker of the given mode (best effort).
+   Used before a mode switch to release the motors (M84), so Klipper
+   writes state that depends on motor off (oc-zsafe-home). */
+int oc_moonraker_gcode_for_mode(const char *mode, const char *script) {
+    const char *host;
+    const char *port = getenv("OC_MOONRAKER_PORT");
+    struct addrinfo hints, *list = NULL, *it;
+    char request[768], response[2048], resolved_host[64], enc[256];
+    size_t used = 0, e = 0;
+    int fd = -1, rc = -1;
+    struct timeval tv = {8, 0};
+    const char *s;
+    if (!script || !*script) return -1;
+    for (s = script; *s && e + 4 < sizeof(enc); ++s) {
+        unsigned char c = (unsigned char)*s;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-') enc[e++] = (char)c;
+        else { snprintf(enc + e, sizeof(enc) - e, "%%%02X", c); e += 3; }
+    }
+    if (*s) return -1;
+    enc[e] = '\0';
+    if (mode && !strcmp(mode, "tunneled")) {
+        static char configured_host[256];
+        if (oc_get_remote_host(configured_host, sizeof(configured_host)) != 0) return -1;
+        if (oc_resolve_ipv4_host(configured_host, resolved_host, sizeof(resolved_host)) != 0) return -1;
+        host = resolved_host;
+    } else {
+        host = getenv("OC_MOONRAKER_HOST");
+        if (!host || !*host) host = "127.0.0.1";
+    }
+    if (!port || !*port) port = "7125";
+    memset(&hints, 0, sizeof(hints)); hints.ai_socktype = SOCK_STREAM; hints.ai_family = AF_UNSPEC;
+    if (getaddrinfo(host, port, &hints, &list) != 0) return -1;
+    for (it = list; it; it = it->ai_next) {
+        fd = socket(it->ai_family, it->ai_socktype, it->ai_protocol);
+        if (fd < 0) continue;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        if (connect(fd, it->ai_addr, it->ai_addrlen) == 0) break;
+        close(fd); fd = -1;
+    }
+    freeaddrinfo(list);
+    if (fd < 0) return -1;
+    snprintf(request, sizeof(request), "POST /printer/gcode/script?script=%s HTTP/1.0\r\nHost: %s\r\nCache-Control: no-cache\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", enc, host);
+    if (write(fd, request, strlen(request)) != (ssize_t)strlen(request)) goto done;
+    while (used + 1 < sizeof(response)) {
+        ssize_t n = read(fd, response + used, sizeof(response) - 1 - used);
+        if (n <= 0) break;
+        used += (size_t)n;
+    }
+    response[used] = '\0';
+    if (strstr(response, " 200 ")) rc = 0;
+done:
+    close(fd); return rc;
+}

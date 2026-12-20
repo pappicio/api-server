@@ -8,6 +8,8 @@ int oc_read_config(const char *name, char **data, size_t *len);
 int oc_read_file(const char *path, char **data, size_t *len, size_t limit);
 int oc_moonraker_print_state(char *state, size_t state_cap, int *paused);
 int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t state_cap, int *paused);
+int oc_moonraker_gcode_for_mode(const char *mode, const char *script);
+int oc_sync_zsafe(const char *current_mode);
 int oc_change_mode(const char *target, char *message, size_t message_cap);
 int oc_sync_remote_available(void);
 int oc_resolve_ipv4_host(const char *host, char *ip, size_t ip_cap);

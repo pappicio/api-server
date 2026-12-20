@@ -23,9 +23,10 @@ It can operate independently on the Creator 5. A remote Linux host is optional a
 ## Native C backend
 
 The Creator 5 API Server backend is built as a native MIPS executable from
-`native/src/`. The existing dashboard frontend is served unchanged, and the
-Mode Monitor on the external SBC remains the existing Python implementation
-under `sbc/`. No Python API backend is packaged or launched on the Creator 5.
+`native/src/`. The existing dashboard frontend is served unchanged. The Mode
+Monitor on the external SBC is its own plugin, `oc-tunneled-mode-monitor`,
+installed on the SBC by this plugin's installer. No Python API backend is
+packaged or launched on the Creator 5.
 
 Build and test on the Ubuntu toolchain host with `make -C native clean test`
 and `native/build-mipsel.sh`. The installer requires the resulting
@@ -464,17 +465,18 @@ On every `oc-plugin install` / `update` the installer first installs the **openc
 
 Then, if an SBC answers on Moonraker, the installer checks it:
 
-- it asks the SSH user, port and password and, in one SSH session (`scripts/sbc-bootstrap.sh`): removes the old Mode Monitor that earlier versions installed (`klipper-mode-monitor` systemd service and `~/klipper_mode_monitor`), installs the OC plugin manager for SBC (`oc-plugin`) if missing, then `oc-plugin install https://github.com/pappicio/oc-tunneled-mode-monitor.git` if `~/printer_data/plugins/oc-tunneled-mode-monitor` does not exist.
+- it asks the SSH user (default `pi`) and port (default `22`), then in one SSH session (password asked by ssh, `scripts/sbc-bootstrap.sh`):
+  1. removes leftovers of older versions (`klipper-mode-monitor` and `oc-tunneled-tools` systemd services, `~/klipper_mode_monitor`);
+  2. installs or updates the OC plugin manager for SBC (`oc-plugin`, its `install.sh` is re-runnable);
+  3. installs `oc-tunneled-mdns` (mDNS on the SBC) only if missing; a failure is only a warning;
+  4. `oc-tunneled-mode-monitor`: `oc-plugin update` if already installed, otherwise install. A local copy is reinstalled from GitHub (`--keep-data`), so `oc-plugin update` works afterwards.
+- uses the SBC as Remote Host when none is set.
 
-- uses it as Remote Host when none is set;
-- asks SBC SSH user (default `pi`), port (default `22`) and password;
-- sends the Mode Monitor, backs up the old one (`~/printer_data/config/backup/`), creates `config.json` if missing and runs its `install.sh` (systemd service, sudoers rules).
-
-The SBC user needs passwordless sudo. If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; use `uninstall.sh` of the Mode Monitor there.
+If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; remove the plugins there with `oc-plugin remove`.
 
 
 ## Safe mode switching (native C backend)
 
 The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
 
-Remote synchronization runs before changing the mode marker. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
+Remote synchronization runs before changing the mode marker. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.

@@ -29,7 +29,7 @@ different directory. The toolchain's configured sysroot is used automatically.
 - TCP port: `8765`
 - Backend: native C, pthread-based HTTP server
 - Frontend: existing `frontend/` files, unchanged
-- SBC Mode Monitor: existing Python implementation under `sbc/`, unchanged
+- SBC Mode Monitor: separate plugin `oc-tunneled-mode-monitor` (Python, on the SBC)
 - Remote discovery: Avahi mDNS resolver, preferring configured host names over
   hard-coded addresses
 - Remote synchronization: toolchanges, nozzle hours, and optional firmwareRes

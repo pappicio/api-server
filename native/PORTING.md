@@ -2,7 +2,7 @@
 
 The Python implementation retained in `scripts/api_server.py` is the behavioral
 reference. The native backend is built from `native/src/`. The SBC Mode Monitor
-under `sbc/` remains Python and the frontend assets remain unchanged.
+(now the separate `oc-tunneled-mode-monitor` plugin) remains Python and the frontend assets remain unchanged.
 
 ## Implemented in C
 

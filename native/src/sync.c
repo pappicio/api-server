@@ -123,3 +123,33 @@ int oc_collect_synchronization(char **json,size_t *len){
 fail_out:free(out);
 fail:free(tool);free(noz);free(remote_tool);free(rt.data);free(rn.data);free(rf.data);return -1;
 }
+
+/* ---- oc-zsafe-home flag (zsafe_last_z.json) ------------------------------
+   Source = Klipper of the CURRENT mode. M84 there first, so Klipper saves Z
+   on motor off; then the flag is mirrored: present -> copied, absent ->
+   deleted on the other side. Best effort: errors never block a mode switch. */
+static const char *zsafe_path(void){const char *p=getenv("OC_API_ZSAFE_FILE");if(p&&*p)return p;static char b[512];snprintf(b,sizeof(b),"%s/klipper/config/zsafe_last_z.json",base_dir());return b;}
+static int zsafe_valid(const char *s,size_t n){if(!s||!n||n>256)return 0;for(size_t i=0;i<n;i++){unsigned char c=(unsigned char)s[i];if(c<0x20&&c!='\n'&&c!='\r'&&c!='\t')return 0;if(c>0x7e)return 0;}const char *k=strstr(s,"\"z\"");if(!k||(k=strchr(k,':'))==NULL)return 0;k++;while(isspace((unsigned char)*k))k++;char *end=NULL;double z=strtod(k,&end);if(end==k)return 0;return z>-50.0&&z<1000.0;}
+int oc_sync_zsafe(const char *current_mode){
+    http_result r={0};char *local=NULL;size_t n=0;int rc=-1;struct timespec ts={0,500000000L};
+    if(!current_mode||(strcmp(current_mode,"soc")&&strcmp(current_mode,"tunneled")))return -1;
+    if(!oc_sync_remote_available())return -1;
+    (void)oc_moonraker_gcode_for_mode(current_mode,"M84");
+    nanosleep(&ts,NULL);
+    if(!strcmp(current_mode,"soc")){
+        if(read_local(zsafe_path(),&local,&n,256)==0&&zsafe_valid(local,n)){
+            if(http_call("POST","/api/zsafe","application/json",local,n,&r))goto done;
+        }else{
+            if(http_call("DELETE","/api/zsafe",NULL,NULL,0,&r))goto done;
+        }
+        rc=(r.status==200)?0:-1;
+    }else{
+        if(http_call("GET","/api/zsafe",NULL,NULL,0,&r))goto done;
+        if(r.status==200&&zsafe_valid(r.data,r.len)){
+            struct timespec now;clock_gettime(CLOCK_REALTIME,&now);
+            rc=atomic_firmware(zsafe_path(),(const unsigned char*)r.data,r.len,(long long)now.tv_sec*1000000000LL+now.tv_nsec);
+        }else if(r.status==404){
+            if(unlink(zsafe_path())==0||errno==ENOENT){fsync_parent(zsafe_path());rc=0;}
+        }
+    }
+done:free(local);free(r.data);return rc;}

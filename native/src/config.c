@@ -170,6 +170,9 @@ int oc_change_mode(const char *target, char *message, size_t message_cap) {
     if (moonraker_rc == 0 && (paused || (strcmp(state,"idle") && strcmp(state,"complete") && strcmp(state,"cancelled") && strcmp(state,"standby") && strcmp(state,"error")))) {
         snprintf(message, message_cap, "Mode switch blocked: printer state is '%s'", paused ? "paused" : state); return -2;
     }
+    /* oc-zsafe-home: move the saved-Z flag to the other side (best effort,
+       never blocks the switch). Uses the CURRENT mode as source. */
+    (void)oc_sync_zsafe(current);
     if (oc_sync_before_mode(target) != 0) {
         snprintf(message, message_cap, "Mode switch blocked: synchronization failed"); return -1;
     }

@@ -27,6 +27,9 @@ class H(BaseHTTPRequestHandler):
         body = json.dumps({'result': {'status': status}}).encode()
         self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
+        if self.path.startswith('/printer/gcode/script'):
+            state['gcode'] = self.path.split('script=',1)[-1]
+            self.send_response(200); self.send_header('Content-Length','0'); self.end_headers(); return
         action = self.path.rsplit('/',1)[-1]
         if action == 'paused': state['print'] = 'idle'; state['paused'] = True
         elif action == 'unavailable': state['unavailable'] = True
