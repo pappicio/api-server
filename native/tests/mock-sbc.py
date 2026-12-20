@@ -24,6 +24,8 @@ class Handler(BaseHTTPRequestHandler):
             if state["zsafe"] is None: self.send(404, b'{"success":false,"exists":false}')
             else: self.send(200, state["zsafe"])
             return
+        if self.path == "/test/nozzle":
+            self.send(200, json.dumps(state["nozzle"]).encode()); return
         if self.path == "/test/zsafe":
             self.send(200, state["zsafe"] or b"none", "text/plain"); return
         if self.path == "/test/state":
@@ -40,10 +42,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/zsafe": state["zsafe"] = body; self.send(200, b'{"success":true}'); return
         if self.path == "/test/set-zsafe": state["zsafe"] = body or None; self.send(200, b'{}'); return
         if self.path == "/test/set-firmware":
-            p = json.loads(body); state["firmware"][p["filename"]] = (p["data"].encode(), 1700000000123456789)
+            p = json.loads(body); state["firmware"][p["filename"]] = (p["data"].encode(), time.time_ns())
             self.send(200, b'{}'); return
         if self.path == "/test/set-nozzle":
             state["nozzle"] = {"nozzle_seconds_t0": 11, "nozzle_seconds_t1": 22, "nozzle_seconds_t2": 33, "nozzle_seconds_t3": 44}
+            self.send(200, b'{}'); return
+        if self.path == "/test/set-tool-high":
+            state["tool"] = b"Total: 20\nT0: 5\nT1: 5\nT2: 5\nT3: 5\n"
+            self.send(200, b'{}'); return
+        if self.path == "/test/set-nozzle-mixed":
+            state["nozzle"] = {"nozzle_seconds_t0": 900, "nozzle_seconds_t1": 0, "nozzle_seconds_t2": 0, "nozzle_seconds_t3": 0}
             self.send(200, b'{}'); return
         if self.path == "/test/set-tool":
             state["tool"] = b"Total: 10\nT0: 1\nT1: 2\nT2: 3\nT3: 4\n"

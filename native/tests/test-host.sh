@@ -157,4 +157,16 @@ grep -q 'http://127.0.0.1:8765/dashboard.js?view=plugins' "$TMP/go-blocked"
 grep -q '5000' "$TMP/go-blocked"
 [ -x "$TMP/base/tunneled/tunneled.sh" ]
 
+# newest wins regardless of mode: in SoC a higher SBC Total is pulled, not overwritten
+chmod 644 "$TMP/base/tunneled/tunneled.sh"
+curl -fsS -X POST http://127.0.0.1:17125/state/idle >/dev/null
+curl -fsS -X POST http://127.0.0.1:17126/test/set-tool-high >/dev/null
+curl -fsS -X POST http://127.0.0.1:8765/api/synchronization/toolchanges | grep -q '"success":true'
+grep -q 'Total: 20' "$TMP/base/klipper/config/toolchanges.txt"
+# nozzle hours: per-tool maximum on both sides
+curl -fsS -X POST http://127.0.0.1:17126/test/set-nozzle-mixed >/dev/null
+curl -fsS -X POST http://127.0.0.1:8765/api/synchronization/nozzle_hours | grep -q '"success":true'
+grep -q 'nozzle_seconds_t0 = 900' "$TMP/base/klipper/config/c5_misc_variables.cfg"
+grep -q 'nozzle_seconds_t1 = 22' "$TMP/base/klipper/config/c5_misc_variables.cfg"
+curl -fsS http://127.0.0.1:17126/test/nozzle | grep -q '"nozzle_seconds_t1": 22'
 echo 'PASS: dashboard, plugins, APIs, mode safety, bidirectional sync, firmwareRes and zsafe tests'
