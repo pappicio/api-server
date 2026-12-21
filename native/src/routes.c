@@ -59,7 +59,7 @@ static void serve_asset(int fd, const char *filename, const char *type) {
     serve_file(fd,path,type);
 }
 
-static const char *status_reason(int s){switch(s){case 200:return "OK";case 400:return "Bad Request";case 403:return "Forbidden";case 404:return "Not Found";case 413:return "Payload Too Large";default:return "Internal Server Error";}}
+static const char *status_reason(int s){switch(s){case 200:return "OK";case 400:return "Bad Request";case 403:return "Forbidden";case 404:return "Not Found";case 413:return "Payload Too Large";case 502:return "Bad Gateway";default:return "Internal Server Error";}}
 static void request_body(const char *request,const char **body,size_t *n){char v[32];const char *b=strstr(request,"\r\n\r\n");*body="";*n=0;if(!b)return;b+=4;*body=b;if(header_value(request,"Content-Length",v,sizeof(v))==0){size_t want=(size_t)strtoul(v,NULL,10),have=strlen(b);*n=want<have?want:have;}else *n=strlen(b);}
 static void send_bridge(int fd,int rc,char *data,size_t len,int status){if(rc!=0||!data){json_error(fd,500,"Internal Server Error","Bridge error");return;}send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len);free(data);}
 /* bacheca + comandi generici: ritorna 1 se ha gestito la richiesta */
@@ -73,6 +73,15 @@ static int handle_bridge(int fd,const char *peer,const char *method,const char *
         else if(!strcmp(method,"DELETE"))rc=oc_bridge_data_delete(key,&data,&len,&status);
         else{json_error(fd,404,"Not Found","Endpoint not found");return 1;}
         send_bridge(fd,rc,data,len,status);return 1;}
+    /* proxy verso l'SBC: /api/sbc/data..., /api/sbc/cmd... -> http://<sbc-ip>:8765/api/... */
+    if(!strncmp(path,"/api/sbc/",9)&&(!strncmp(path+8,"/data",5)||!strncmp(path+8,"/cmd",4))){
+        const char *rest=path+8;char extra[64]="";int timeout=10;
+        if(!strncmp(rest,"/cmd/",5)){char t[16];int ct=30;if(header_value(request,"X-OC-Timeout",t,sizeof(t))==0)ct=atoi(t);if(ct<1)ct=30;if(ct>120)ct=120;snprintf(extra,sizeof(extra),"X-OC-Timeout: %d\r\n",ct);timeout=ct+5;}
+        if(strcmp(method,"GET")&&strcmp(method,"POST")&&strcmp(method,"DELETE")){json_error(fd,404,"Not Found","Endpoint not found");return 1;}
+        char fwd[1100];snprintf(fwd,sizeof(fwd),"/api%s",rest);request_body(request,&body,&bn);
+        if(strcmp(method,"POST"))bn=0;
+        if(oc_remote_request(method,fwd,bn?"text/plain":NULL,extra,body,bn,timeout,&data,&len,&status)!=0){json_error(fd,502,"Bad Gateway","SBC unreachable");return 1;}
+        send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len);free(data);return 1;}
     if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")){char t[16];int timeout=30;if(header_value(request,"X-OC-Timeout",t,sizeof(t))==0)timeout=atoi(t);request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+9,body,bn,timeout,peer,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
     return 0;
 }
@@ -191,7 +200,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
         send_response(fd, 200, "OK", "application/json; charset=utf-8", b, (size_t)n); return;
     }
     if (!strcmp(path,"/api/native/status")) {
-        const char *b="{\"native_core\":true,\"production_ready\":false,\"port\":8765,\"implemented\":[\"dashboard\",\"plugins\",\"plugin_report\",\"plugin_update_check\",\"external_host\",\"synchronization\",\"toolchanges\",\"nozzle_hours\",\"firmware_res\",\"mode_switch\",\"moonraker_safety\",\"screen_control\",\"pitemp\",\"bridge_data\",\"bridge_cmd\",\"config\",\"calibrations\"]}";
+        const char *b="{\"native_core\":true,\"production_ready\":false,\"port\":8765,\"implemented\":[\"dashboard\",\"plugins\",\"plugin_report\",\"plugin_update_check\",\"external_host\",\"synchronization\",\"toolchanges\",\"nozzle_hours\",\"firmware_res\",\"mode_switch\",\"moonraker_safety\",\"screen_control\",\"pitemp\",\"bridge_data\",\"bridge_cmd\",\"bridge_sbc_proxy\",\"config\",\"calibrations\"]}";
         send_response(fd,200,"OK","application/json; charset=utf-8",b,strlen(b)); return;
     }
     if (!strcmp(path,"/status")) {

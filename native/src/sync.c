@@ -45,10 +45,10 @@ static int connect_remote(int timeout_seconds) {
     for(it=res;it;it=it->ai_next){fd=socket(it->ai_family,it->ai_socktype,it->ai_protocol);if(fd<0)continue;struct timeval tv={timeout_seconds,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));if(connect(fd,it->ai_addr,it->ai_addrlen)==0)break;close(fd);fd=-1;}freeaddrinfo(res);return fd;
 }
 static int write_all(int fd,const char *data,size_t len){size_t off=0;while(off<len){ssize_t n=write(fd,data+off,len-off);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;off+=(size_t)n;}return 0;}
-static int http_call(const char *method,const char *path,const char *ctype,const char *body,size_t bodylen,http_result *out) {
-    int fd=connect_remote(10); char head[1024],buf[8192]; size_t used=0; ssize_t n; int h;
+static int http_call_ex(const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,int timeout,http_result *out) {
+    int fd=connect_remote(timeout); char head[1024],buf[8192]; size_t used=0; ssize_t n; int h;
     if(fd<0)return -1;
-    h=snprintf(head,sizeof(head),"%s %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\nCache-Control: no-cache\r\n%s%s%sContent-Length: %lu\r\n\r\n",method,path,remote_host(),(getenv("OC_RADXA_PORT")&&*getenv("OC_RADXA_PORT"))?getenv("OC_RADXA_PORT"):"8765",ctype?"Content-Type: ":"",ctype?ctype:"",ctype?"\r\n":"",(unsigned long)bodylen);
+    h=snprintf(head,sizeof(head),"%s %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\nCache-Control: no-cache\r\n%s%s%s%sContent-Length: %lu\r\n\r\n",method,path,remote_host(),(getenv("OC_RADXA_PORT")&&*getenv("OC_RADXA_PORT"))?getenv("OC_RADXA_PORT"):"8765",ctype?"Content-Type: ":"",ctype?ctype:"",ctype?"\r\n":"",extra?extra:"",(unsigned long)bodylen);
     if(h<0||(size_t)h>=sizeof(head)||write_all(fd,head,(size_t)h)!=0){close(fd);return -1;}
     if(bodylen&&write_all(fd,body,bodylen)!=0){close(fd);return -1;}
     out->data=malloc(HTTP_LIMIT+1); if(!out->data){close(fd);return -1;}
@@ -58,6 +58,9 @@ static int http_call(const char *method,const char *path,const char *ctype,const
     char *sep=strstr(out->data,"\r\n\r\n"); if(!sep){free(out->data);out->data=NULL;return -1;}
     size_t off=(size_t)(sep+4-out->data); memmove(out->data,out->data+off,used-off);out->len=used-off;out->data[out->len]='\0';return 0;
 }
+static int http_call(const char *method,const char *path,const char *ctype,const char *body,size_t bodylen,http_result *out){return http_call_ex(method,path,ctype,NULL,body,bodylen,10,out);}
+/* bridge: richiesta verso l'SBC (nome risolto in IP, cache 30 s in oc_resolve_ipv4_host) */
+int oc_remote_request(const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,int timeout,char **data,size_t *len,int *status){http_result r={0};if(http_call_ex(method,path,ctype,extra,body,bodylen,timeout,&r)!=0)return -1;*data=r.data;*len=r.len;*status=r.status;return 0;}
 static int read_local(const char *path,char **data,size_t *len,size_t max){FILE*f=fopen(path,"rb");long z;if(!f)return -1;if(fseek(f,0,SEEK_END)||(z=ftell(f))<0||(size_t)z>max||fseek(f,0,SEEK_SET)){fclose(f);return -1;}*data=malloc((size_t)z+1);if(!*data){fclose(f);return -1;}*len=fread(*data,1,(size_t)z,f);fclose(f);(*data)[*len]=0;if(*len!=(size_t)z){free(*data);*data=NULL;return -1;}return 0;}
 static int valid_tool(const char *s,size_t n){char *copy=malloc(n+1);unsigned long long v[5]={0},sum=0;int seen[5]={0};size_t pos=0;if(!copy)return 0;memcpy(copy,s,n);copy[n]=0;while(pos<n){size_t end=pos;while(end<n&&copy[end]!='\n')end++;size_t z=end-pos;if(z&&copy[pos+z-1]=='\r')z--;if(!z){free(copy);return 0;}char line[128],key[16],num[32],extra;int k=-1;if(z>=sizeof(line)){free(copy);return 0;}memcpy(line,copy+pos,z);line[z]=0;for(int i=0;i<5;i++){static const char*names[]={"Total","T0","T1","T2","T3"};if(sscanf(line," %15[^:]: %31[0-9] %c",key,num,&extra)==2&&!strcmp(key,names[i])){k=i;break;}}if(k<0||seen[k]++){free(copy);return 0;}errno=0;v[k]=strtoull(num,NULL,10);if(errno){free(copy);return 0;}pos=end<n?end+1:end;}free(copy);for(int i=1;i<5;i++){if(v[i]>ULLONG_MAX-sum)return 0;sum+=v[i];}return seen[0]&&seen[1]&&seen[2]&&seen[3]&&seen[4]&&v[0]==sum;}
 static void fsync_parent(const char *path){char dir[600];const char*slash;size_t n;int fd;slash=strrchr(path,'/');if(!slash)return;n=(size_t)(slash-path);if(n==0)n=1;if(n>=sizeof(dir))return;memcpy(dir,path,n);dir[n]=0;fd=open(dir,O_RDONLY);if(fd>=0){(void)fsync(fd);close(fd);}}

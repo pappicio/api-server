@@ -38,4 +38,5 @@ int oc_bridge_data_delete(const char *key, char **json, size_t *len, int *status
 int oc_bridge_data_list(char **json, size_t *len, int *status);
 int oc_bridge_cmd_list(char **json, size_t *len, int *status);
 int oc_bridge_cmd_run(const char *name, const char *body, size_t n, int timeout_s, const char *peer, char **json, size_t *len, int *status);
+int oc_remote_request(const char *method, const char *path, const char *ctype, const char *extra, const char *body, size_t bodylen, int timeout, char **data, size_t *len, int *status);
 #endif

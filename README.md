@@ -497,3 +497,10 @@ Comandi in `/usr/data/opencreator/bridge/cmd/<nome>` (script eseguibile, non scr
 
 Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
 `POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.
+
+Proxy verso l'SBC (per i plugin della Creator, che cosi' non devono risolvere nomi `.local`):
+
+- `GET|POST|DELETE /api/sbc/data/<chiave>`, `GET /api/sbc/data`
+- `POST /api/sbc/cmd/<nome>` (header `X-OC-Timeout`), `GET /api/sbc/cmd`
+
+L'api-server inoltra a `http://<IP dell'SBC>:8765/api/...` (nome risolto e tenuto in cache 30 s). Se l'SBC non risponde: `502 {"error":"SBC unreachable"}`.
