@@ -26,4 +26,7 @@ int oc_plugin_job_start(const char *body, char **json, size_t *len, int *status)
 int oc_plugin_job_status(char **json, size_t *len);
 int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status);
 void oc_handle_request(int fd, const char *peer, const char *request);
+/* inject.c: OpenCreator integration in Mainsail and Fluidd */
+void oc_inject_webuis(void);
+void oc_inject_start(void);
 #endif
