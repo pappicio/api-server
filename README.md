@@ -480,3 +480,20 @@ If no SBC answers, only the SoC part is installed. To redo only the SBC step: `s
 The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
 
 Remote synchronization runs before changing the mode marker, and the newest data always wins whatever the mode: toolchanges by the larger `Total`, nozzle hours by the larger value per tool (both sides updated), firmwareRes files by the newer modification time. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
+
+## Bridge (1.17.0): canale generico SBC <-> Creator
+
+Bacheca dati in `/usr/data/opencreator/bridge/data/<chiave>` (chiave `[a-z0-9_-]`, max 32 caratteri, valore max 4 KB):
+
+- `POST /api/data/<chiave>` body = valore (scrittura atomica)
+- `GET /api/data/<chiave>` -> `{"key","value","age_s"}`
+- `DELETE /api/data/<chiave>`
+- `GET /api/data` -> elenco chiavi con eta'
+
+Comandi in `/usr/data/opencreator/bridge/cmd/<nome>` (script eseguibile, non scrivibile da group/other; li installano i plugin):
+
+- `POST /api/cmd/<nome>` body -> stdin, header `X-OC-Timeout` (1..120 s, default 30) -> `{"success","rc","timeout","stdout","stderr"}`
+- `GET /api/cmd` -> elenco comandi
+
+Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
+`POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.

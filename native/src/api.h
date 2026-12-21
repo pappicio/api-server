@@ -29,4 +29,13 @@ void oc_handle_request(int fd, const char *peer, const char *request);
 /* inject.c: OpenCreator integration in Mainsail and Fluidd */
 void oc_inject_webuis(void);
 void oc_inject_start(void);
+/* bridge.c: canale generico SBC <-> Creator (data + cmd) */
+int oc_bridge_valid_name(const char *k);
+int oc_bridge_data_put(const char *key, const char *body, size_t n, char **json, size_t *len, int *status);
+int oc_bridge_data_write(const char *key, const char *value);
+int oc_bridge_data_get(const char *key, char **json, size_t *len, int *status);
+int oc_bridge_data_delete(const char *key, char **json, size_t *len, int *status);
+int oc_bridge_data_list(char **json, size_t *len, int *status);
+int oc_bridge_cmd_list(char **json, size_t *len, int *status);
+int oc_bridge_cmd_run(const char *name, const char *body, size_t n, int timeout_s, const char *peer, char **json, size_t *len, int *status);
 #endif

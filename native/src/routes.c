@@ -39,7 +39,7 @@ static const char *base_dir(void) {
     const char *p = getenv("OC_API_BASE_DIR");
     return p && *p ? p : "/usr/data/opencreator";
 }
-static int update_pitemp(const char *request,int fd){const char *body=strstr(request,"\r\n\r\n");const char *h=strstr(request,"Content-Length:");char path[512],tmp[544],value[33];size_t n=0;unsigned long v;int out; if(!body||!h)return -1;h+=15;while(*h==' ')h++;n=(size_t)strtoul(h,NULL,10);body+=4;if(n==0||n>32)return -1;size_t a=0;while(a<n&&isspace((unsigned char)body[a]))a++;while(n>a&&isspace((unsigned char)body[n-1]))n--;if(n<=a||n-a>=sizeof(value))return -1;memcpy(value,body+a,n-a);value[n-a]=0;for(size_t i=0;i<n-a;i++)if(!isdigit((unsigned char)value[i]))return -1;errno=0;v=strtoul(value,NULL,10);if(errno||v==0||v>150000)return -1;const char *configured=getenv("OC_API_RADXA_TEMP_FILE");if(!configured||!*configured)configured="/usr/data/opencreator/tmp/radxa_soc_temp";if(snprintf(path,sizeof(path),"%s",configured)>=(int)sizeof(path)||snprintf(tmp,sizeof(tmp),"%s.tmp",path)>=(int)sizeof(tmp))return -1;out=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(out<0)return -1;char data[40];int z=snprintf(data,sizeof(data),"%lu\n",v);if(write(out,data,(size_t)z)!=z||fsync(out)||close(out)){close(out);unlink(tmp);return -1;}if(rename(tmp,path)){unlink(tmp);return -1;}char response[128];z=snprintf(response,sizeof(response),"{\"success\":true,\"temperature\":%lu}",v);send_response(fd,200,"OK","application/json; charset=utf-8",response,(size_t)z);return 0;}
+static int update_pitemp(const char *request,int fd){const char *body=strstr(request,"\r\n\r\n");const char *h=strstr(request,"Content-Length:");char path[512],tmp[544],value[33];size_t n=0;unsigned long v;int out; if(!body||!h)return -1;h+=15;while(*h==' ')h++;n=(size_t)strtoul(h,NULL,10);body+=4;if(n==0||n>32)return -1;size_t a=0;while(a<n&&isspace((unsigned char)body[a]))a++;while(n>a&&isspace((unsigned char)body[n-1]))n--;if(n<=a||n-a>=sizeof(value))return -1;memcpy(value,body+a,n-a);value[n-a]=0;for(size_t i=0;i<n-a;i++)if(!isdigit((unsigned char)value[i]))return -1;errno=0;v=strtoul(value,NULL,10);if(errno||v==0||v>150000)return -1;const char *configured=getenv("OC_API_RADXA_TEMP_FILE");if(!configured||!*configured)configured="/usr/data/opencreator/tmp/radxa_soc_temp";if(snprintf(path,sizeof(path),"%s",configured)>=(int)sizeof(path)||snprintf(tmp,sizeof(tmp),"%s.tmp",path)>=(int)sizeof(tmp))return -1;out=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(out<0)return -1;char data[40];int z=snprintf(data,sizeof(data),"%lu\n",v);if(write(out,data,(size_t)z)!=z||fsync(out)||close(out)){close(out);unlink(tmp);return -1;}if(rename(tmp,path)){unlink(tmp);return -1;}(void)oc_bridge_data_write("sbc_temp",value);char response[128];z=snprintf(response,sizeof(response),"{\"success\":true,\"temperature\":%lu}",v);send_response(fd,200,"OK","application/json; charset=utf-8",response,(size_t)z);return 0;}
 static const char *dashboard_dir(void) {
     const char *p = getenv("OC_API_DASHBOARD_DIR");
     return p && *p ? p : "/usr/data/opencreator/plugins/api-server/frontend";
@@ -59,12 +59,31 @@ static void serve_asset(int fd, const char *filename, const char *type) {
     serve_file(fd,path,type);
 }
 
+static const char *status_reason(int s){switch(s){case 200:return "OK";case 400:return "Bad Request";case 403:return "Forbidden";case 404:return "Not Found";case 413:return "Payload Too Large";default:return "Internal Server Error";}}
+static void request_body(const char *request,const char **body,size_t *n){char v[32];const char *b=strstr(request,"\r\n\r\n");*body="";*n=0;if(!b)return;b+=4;*body=b;if(header_value(request,"Content-Length",v,sizeof(v))==0){size_t want=(size_t)strtoul(v,NULL,10),have=strlen(b);*n=want<have?want:have;}else *n=strlen(b);}
+static void send_bridge(int fd,int rc,char *data,size_t len,int status){if(rc!=0||!data){json_error(fd,500,"Internal Server Error","Bridge error");return;}send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len);free(data);}
+/* bacheca + comandi generici: ritorna 1 se ha gestito la richiesta */
+static int handle_bridge(int fd,const char *peer,const char *method,const char *path,const char *request){
+    char *data=NULL;size_t len=0;int status=500,rc;const char *body;size_t bn;
+    if(!strcmp(path,"/api/data")&&!strcmp(method,"GET")){rc=oc_bridge_data_list(&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
+    if(!strcmp(path,"/api/cmd")&&!strcmp(method,"GET")){rc=oc_bridge_cmd_list(&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
+    if(!strncmp(path,"/api/data/",10)){const char *key=path+10;
+        if(!strcmp(method,"POST")){request_body(request,&body,&bn);rc=oc_bridge_data_put(key,body,bn,&data,&len,&status);}
+        else if(!strcmp(method,"GET"))rc=oc_bridge_data_get(key,&data,&len,&status);
+        else if(!strcmp(method,"DELETE"))rc=oc_bridge_data_delete(key,&data,&len,&status);
+        else{json_error(fd,404,"Not Found","Endpoint not found");return 1;}
+        send_bridge(fd,rc,data,len,status);return 1;}
+    if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")){char t[16];int timeout=30;if(header_value(request,"X-OC-Timeout",t,sizeof(t))==0)timeout=atoi(t);request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+9,body,bn,timeout,peer,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
+    return 0;
+}
+
 void oc_handle_request(int fd, const char *peer, const char *request) {
     char method[8]={0}, target[1024]={0}, path[1024]={0}, mode[32], screen[128];
     if (sscanf(request, "%7s %1023s", method, target) != 2) { json_error(fd,400,"Bad Request","Bad request"); return; }
     if (!allowed(peer)) { json_error(fd,403,"Forbidden","Access denied"); return; }
     snprintf(path, sizeof(path), "%s", target); char *q = strchr(path, '?'); if (q) *q='\0';
     size_t plen=strlen(path); while (plen>1 && path[plen-1]=='/') path[--plen]='\0';
+    if (handle_bridge(fd,peer,method,path,request)) return;
     if (!strcmp(method,"POST")) {
         if (!strcmp(path,"/api/screen/grumpy") || !strcmp(path,"/api/screen/helix")) {
             const char *screen = !strcmp(path,"/api/screen/grumpy") ? "grumpy" : "helix";
@@ -172,7 +191,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
         send_response(fd, 200, "OK", "application/json; charset=utf-8", b, (size_t)n); return;
     }
     if (!strcmp(path,"/api/native/status")) {
-        const char *b="{\"native_core\":true,\"production_ready\":false,\"port\":8765,\"implemented\":[\"dashboard\",\"plugins\",\"plugin_report\",\"plugin_update_check\",\"external_host\",\"synchronization\",\"toolchanges\",\"nozzle_hours\",\"firmware_res\",\"mode_switch\",\"moonraker_safety\",\"screen_control\",\"pitemp\",\"config\",\"calibrations\"]}";
+        const char *b="{\"native_core\":true,\"production_ready\":false,\"port\":8765,\"implemented\":[\"dashboard\",\"plugins\",\"plugin_report\",\"plugin_update_check\",\"external_host\",\"synchronization\",\"toolchanges\",\"nozzle_hours\",\"firmware_res\",\"mode_switch\",\"moonraker_safety\",\"screen_control\",\"pitemp\",\"bridge_data\",\"bridge_cmd\",\"config\",\"calibrations\"]}";
         send_response(fd,200,"OK","application/json; charset=utf-8",b,strlen(b)); return;
     }
     if (!strcmp(path,"/status")) {
