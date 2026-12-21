@@ -105,19 +105,46 @@ static int simple(char **json, size_t *len, int *status, int code, const char *m
 
 /* ------------------------------------------------------------ data */
 
+/* Valori brevi (<= 64 byte, cioe' i numeri per Klipper): scrittura NELLO STESSO file.
+ * temperature_host di Klipper apre il file una volta e lo rilegge col seek: con
+ * tmp+rename resterebbe sul file vecchio. Il contenuto e' riempito di spazi fino
+ * alla lunghezza attuale, cosi' il file non si accorcia mai e chi legge non vede
+ * mai un file vuoto o meta' vecchio e meta' nuovo (float() ignora gli spazi).
+ * Valori lunghi: tmp + rename atomico come prima. */
+#define INPLACE_MAX 64
+static int write_inplace(const char *path, const char *body, size_t n) {
+    char buf[INPLACE_MAX + 2];
+    struct stat st;
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    if (fd < 0) return -1;
+    if (fstat(fd, &st) || st.st_size > INPLACE_MAX + 1) { close(fd); return 1; } /* troppo grande: rename */
+    size_t want = n + 1, size = (size_t)st.st_size > want ? (size_t)st.st_size : want;
+    memcpy(buf, body, n);
+    memset(buf + n, ' ', size - want);
+    buf[size - 1] = '\n';
+    ssize_t w = pwrite(fd, buf, size, 0);
+    close(fd);
+    return w == (ssize_t)size ? 0 : -1;
+}
+
 int oc_bridge_data_put(const char *key, const char *body, size_t n, char **json, size_t *len, int *status) {
     char dir[600], path[900], tmp[940];
     if (!oc_bridge_valid_name(key)) return simple(json, len, status, 400, "Invalid key");
     if (n > DATA_MAX) return simple(json, len, status, 413, "Value too large");
     if (sub_dir("data", dir, sizeof(dir))) return simple(json, len, status, 500, "Bridge dir unavailable");
     snprintf(path, sizeof(path), "%s/%s", dir, key);
-    snprintf(tmp, sizeof(tmp), "%s.tmp%ld", path, (long)getpid());
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) return simple(json, len, status, 500, "Write failed");
-    size_t off = 0;
-    while (off < n) { ssize_t w = write(fd, body + off, n - off); if (w <= 0) { close(fd); unlink(tmp); return simple(json, len, status, 500, "Write failed"); } off += (size_t)w; }
-    if (n == 0 || body[n - 1] != '\n') (void)!write(fd, "\n", 1);
-    if (close(fd) || rename(tmp, path)) { unlink(tmp); return simple(json, len, status, 500, "Write failed"); }
+    while (n > 0 && (body[n - 1] == '\n' || body[n - 1] == '\r')) n--;
+    int rc = n <= INPLACE_MAX ? write_inplace(path, body, n) : 1;
+    if (rc < 0) return simple(json, len, status, 500, "Write failed");
+    if (rc > 0) {
+        snprintf(tmp, sizeof(tmp), "%s.tmp%ld", path, (long)getpid());
+        int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0) return simple(json, len, status, 500, "Write failed");
+        size_t off = 0;
+        while (off < n) { ssize_t w = write(fd, body + off, n - off); if (w <= 0) { close(fd); unlink(tmp); return simple(json, len, status, 500, "Write failed"); } off += (size_t)w; }
+        (void)!write(fd, "\n", 1);
+        if (close(fd) || rename(tmp, path)) { unlink(tmp); return simple(json, len, status, 500, "Write failed"); }
+    }
     jbuf b = {0};
     *status = 200;
     jb_str(&b, "{\"success\":true,\"key\":"); jb_esc(&b, key, strlen(key));
@@ -144,7 +171,7 @@ int oc_bridge_data_get(const char *key, char **json, size_t *len, int *status) {
     ssize_t n = read(fd, buf, DATA_MAX + 1);
     close(fd);
     if (n < 0) return simple(json, len, status, 500, "Read failed");
-    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) n--;
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) n--;
     jbuf b = {0};
     *status = 200;
     jb_str(&b, "{\"key\":"); jb_esc(&b, key, strlen(key));
