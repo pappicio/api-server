@@ -13,7 +13,7 @@ It can operate independently on the Creator 5. A remote Linux host is optional a
 - Printer configuration access.
 - Firmware calibration file access and synchronization.
 - SoC / Tunneled mode switching.
-- GrumpyScreen and HelixScreen switching.
+- GrumpyScreen, HelixScreen and HappyScreen switching.
 - External Host connectivity and status monitoring.
 - Toolchange counter and nozzle usage synchronization.
 - Optional firmware calibration synchronization.
@@ -151,6 +151,7 @@ The dashboard provides controls for switching between:
 
 - GrumpyScreen.
 - HelixScreen.
+- HappyScreen.
 
 ### Plugin information
 
@@ -361,6 +362,7 @@ Supported calibration resources include:
 | POST | `/api/mode/soc` | Request SoC mode |
 | POST | `/api/screen/grumpy` | Switch to GrumpyScreen |
 | POST | `/api/screen/helix` | Switch to HelixScreen |
+| POST | `/api/screen/happy` | Switch to HappyScreen |
 
 ### Synchronization and commands
 

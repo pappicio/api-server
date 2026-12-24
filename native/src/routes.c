@@ -94,8 +94,8 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     size_t plen=strlen(path); while (plen>1 && path[plen-1]=='/') path[--plen]='\0';
     if (handle_bridge(fd,peer,method,path,request)) return;
     if (!strcmp(method,"POST")) {
-        if (!strcmp(path,"/api/screen/grumpy") || !strcmp(path,"/api/screen/helix")) {
-            const char *screen = !strcmp(path,"/api/screen/grumpy") ? "grumpy" : "helix";
+        if (!strcmp(path,"/api/screen/grumpy") || !strcmp(path,"/api/screen/helix") || !strcmp(path,"/api/screen/happy")) {
+            const char *screen = path + strlen("/api/screen/");
             if (oc_set_screen(screen) != 0) { json_error(fd,500,"Internal Server Error","Unable to update screen selection"); return; }
             char b[96]; int n = snprintf(b,sizeof(b),"{\"success\":true,\"screen\":\"%s\"}",screen);
             send_response(fd,200,"OK","application/json; charset=utf-8",b,(size_t)n); return;
@@ -236,7 +236,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
         serve_file(fd,p,"text/plain; charset=utf-8"); return;
     }
     if (!strcmp(path,"/api/commands")) {
-        const char *b="{\"screens\":[\"grumpy\",\"helix\"],\"modes\":[\"tunneled\",\"soc\"]}";
+        const char *b="{\"screens\":[\"grumpy\",\"helix\",\"happy\"],\"modes\":[\"tunneled\",\"soc\"]}";
         send_response(fd,200,"OK","application/json; charset=utf-8",b,strlen(b)); return;
     }
     if (!strcmp(path,"/api/config")) {

@@ -20,7 +20,7 @@ reference. The native backend is built from `native/src/`. The SBC Mode Monitor
 - [x] `GET /api/native/status`, `/api/native/print-state`.
 - [x] `GET /go_soc`, `/go_tunneled`, `/on`, `/off`, plus dashboard aliases.
 - [x] `POST /api/mode/{soc,tunneled}` with current-mode Moonraker safety check.
-- [x] `POST /api/screen/{grumpy,helix}`.
+- [x] `POST /api/screen/{grumpy,helix,happy}`.
 - [x] `POST /api/pitemp` with bounded numeric validation and atomic update.
 - [x] `POST /api/plugins/{plugin_id}/check-updates`.
 - [x] `POST /api/synchronization/{toolchanges,nozzle_hours,extruder,zoffset}`.

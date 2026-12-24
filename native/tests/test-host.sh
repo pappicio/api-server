@@ -95,6 +95,10 @@ curl -fsS -X POST http://127.0.0.1:8765/api/screen/grumpy | grep -q '"screen":"g
 [ "$(cat "$TMP/base/screen")" = grumpy ]
 curl -fsS -X POST http://127.0.0.1:8765/api/screen/helix | grep -q '"screen":"helix"'
 [ "$(cat "$TMP/base/screen")" = helix ]
+curl -fsS -X POST http://127.0.0.1:8765/api/screen/happy | grep -q '"screen":"happy"'
+[ "$(cat "$TMP/base/screen")" = happy ]
+curl -fsS http://127.0.0.1:8765/api/commands | grep -q '"happy"'
+[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8765/api/screen/other)" = 404 ]
 curl -fsS -X POST http://127.0.0.1:8765/api/synchronization/toolchanges | grep -q '"success":true'
 curl -fsS -X POST http://127.0.0.1:8765/api/synchronization/nozzle_hours | grep -q '"success":true'
 curl -fsS -X POST http://127.0.0.1:8765/api/synchronization/extruder | grep -q '"success":true'

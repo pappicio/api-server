@@ -132,7 +132,7 @@ int oc_set_screen(const char *screen) {
     char path[512], tmp[544];
     FILE *f;
     const char *base = base_dir();
-    if (!screen || (strcmp(screen, "grumpy") && strcmp(screen, "helix"))) return -1;
+    if (!screen || (strcmp(screen, "grumpy") && strcmp(screen, "helix") && strcmp(screen, "happy"))) return -1;
     if (snprintf(path, sizeof(path), "%s/screen", base) >= (int)sizeof(path)) return -1;
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return -1;
     f = fopen(tmp, "w");
