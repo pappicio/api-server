@@ -15,23 +15,48 @@
 
 #define PLUGIN_MAX 512
 #define PLUGIN_TEXT 65536
-typedef struct {char id[96],name[160],description[512],author[128],url[512],note[1024],modes[96];int official;} plugin_entry;
+typedef struct {char id[96],name[160],description[1536],author[128],url[512],note[1536],modes[96];int official;} plugin_entry;
 typedef struct {char *s;size_t cap,n;} builder;
 static const char *plugin_dir(void){const char*p=getenv("OC_API_PLUGIN_DIR");return p&&*p?p:"/usr/data/opencreator/plugins";}
-/* the catalog from the opencreator-fs checkout on the Creator (kept up to date by the updater):
-   shows also what is not installed; the plugin manager's own copy is only the fallback */
-static const char *catalog_path(void){static const char*fs="/usr/data/opencreator/opencreator-fs/fs/usr/data/opencreator/plugin-manager/catalog.json";const char*p=getenv("OC_API_PLUGIN_CATALOG");if(p&&*p)return p;return access(fs,R_OK)==0?fs:"/usr/data/opencreator/plugin-manager/catalog.json";}
+/* The catalog, best copy first: the one oc-plugin downloads from the plugin-catalog repository and keeps
+   here (at boot and at every search or install), then the older ones shipped with OpenCreator. */
+static int catalog_path(int i,char*out,size_t cap){
+    static const char*const old[]={"/usr/data/opencreator/opencreator-fs/fs/usr/data/opencreator/plugin-manager/catalog.json","/usr/data/opencreator/plugin-manager/catalog.json"};
+    const char*p=getenv("OC_API_PLUGIN_CATALOG");
+    if(p&&*p){if(i)return -1;snprintf(out,cap,"%s",p);return 0;}
+    if(i==0){snprintf(out,cap,"%s/.catalog.json",plugin_dir());return 0;}
+    if(i>2)return -1;
+    snprintf(out,cap,"%s",old[i-1]);return 0;
+}
 static const char *git_path(void){const char*p=getenv("OC_API_GIT");return p&&*p?p:"/opt/bin/git";}
 static const char *manager_path(void){const char*p=getenv("OC_API_PLUGIN_MANAGER");return p&&*p?p:"/usr/data/opencreator/plugin-manager/oc-plugin";}
 static int join_path(char*out,size_t cap,const char*a,const char*b,const char*c){size_t x=strlen(a),y=strlen(b),z=c?strlen(c):0;if(x+y+z+3>cap)return -1;memcpy(out,a,x);out[x]='/';memcpy(out+x+1,b,y);if(c){out[x+y+1]='/';memcpy(out+x+y+2,c,z);x+=y+z+2;}else x+=y+1;out[x]=0;return 0;}
 static int read_text(const char*path,char**out,size_t*len,size_t max){FILE*f=fopen(path,"rb");long n;if(!f)return -1;if(fseek(f,0,SEEK_END)||(n=ftell(f))<0||(size_t)n>max||fseek(f,0,SEEK_SET)){fclose(f);return -1;}*out=malloc((size_t)n+1);if(!*out){fclose(f);return -1;}*len=fread(*out,1,(size_t)n,f);fclose(f);(*out)[*len]=0;if(*len!=(size_t)n){free(*out);*out=NULL;return -1;}return 0;}
 static char *obj_end(char *p){int depth=0,in=0,esc=0;if(!p||*p!='{')return NULL;for(;*p;p++){char c=*p;if(in){if(esc)esc=0;else if(c=='\\')esc=1;else if(c=='"')in=0;}else if(c=='"')in=1;else if(c=='{')depth++;else if(c=='}'&&--depth==0)return p+1;}return NULL;}
-static int field_string(const char*obj,const char*key,char*out,size_t cap){char needle[128];if(snprintf(needle,sizeof(needle),"\"%s\"",key)>=(int)sizeof(needle))return -1;const char*p=strstr(obj,needle);if(!p||(p=strchr(p,':'))==NULL)return -1;while(*++p&&isspace((unsigned char)*p)){}if(*p++!='"')return -1;size_t n=0;while(*p&&*p!='"'){char c=*p++;if(c=='\\'&&*p){char x=*p++;c=x=='n'?'\n':x=='r'?'\r':x=='t'?'\t':x;}if(n+1>=cap)return -1;out[n++]=c;}if(*p!='"')return -1;out[n]=0;return 0;}
+/* after a backslash-u: the UTF-8 bytes, 1 to 4 */
+static size_t unescape_u(const char**pp,char*o){
+    unsigned v=0,w=0;const char*p=*pp;int i;
+    for(i=0;i<4&&isxdigit((unsigned char)*p);i++,p++)v=v*16+(unsigned)(isdigit((unsigned char)*p)?*p-'0':(*p|32)-'a'+10);
+    if(i<4||!v){*pp=p;o[0]='?';return 1;}
+    if(v>=0xD800&&v<0xDC00&&p[0]=='\\'&&p[1]=='u'){
+        const char*q=p+2;
+        for(i=0;i<4&&isxdigit((unsigned char)*q);i++,q++)w=w*16+(unsigned)(isdigit((unsigned char)*q)?*q-'0':(*q|32)-'a'+10);
+        if(i==4&&w>=0xDC00&&w<0xE000){v=0x10000+((v-0xD800)<<10)+(w-0xDC00);p=q;}
+    }
+    *pp=p;
+    if(v>=0xD800&&v<0xE000){o[0]='?';return 1;}
+    if(v<0x80){o[0]=(char)v;return 1;}
+    if(v<0x800){o[0]=(char)(0xC0|v>>6);o[1]=(char)(0x80|(v&63));return 2;}
+    if(v<0x10000){o[0]=(char)(0xE0|v>>12);o[1]=(char)(0x80|((v>>6)&63));o[2]=(char)(0x80|(v&63));return 3;}
+    o[0]=(char)(0xF0|v>>18);o[1]=(char)(0x80|((v>>12)&63));o[2]=(char)(0x80|((v>>6)&63));o[3]=(char)(0x80|(v&63));return 4;
+}
+static int field_string(const char*obj,const char*key,char*out,size_t cap){char needle[128];if(snprintf(needle,sizeof(needle),"\"%s\"",key)>=(int)sizeof(needle))return -1;const char*p=strstr(obj,needle);if(!p||(p=strchr(p,':'))==NULL)return -1;while(*++p&&isspace((unsigned char)*p)){}if(*p++!='"')return -1;size_t n=0;while(*p&&*p!='"'){char c=*p++;if(c=='\\'&&*p){char x=*p++;if(x=='u'){char u[4];size_t z=unescape_u(&p,u);if(n+z>=cap)return -1;memcpy(out+n,u,z);n+=z;continue;}c=x=='n'?'\n':x=='r'?'\r':x=='t'?'\t':x;}if(n+1>=cap)return -1;out[n++]=c;}if(*p!='"')return -1;out[n]=0;return 0;}
 static int field_bool(const char*obj,const char*key){char needle[128];if(snprintf(needle,sizeof(needle),"\"%s\"",key)>=(int)sizeof(needle))return 0;const char*p=strstr(obj,needle);if(!p||(p=strchr(p,':'))==NULL)return 0;while(*++p&&isspace((unsigned char)*p)){}return !strncmp(p,"true",4);}
 static int safe_id(const char*s){if(!s||!*s||strlen(s)>80)return 0;for(;*s;s++)if(!isalnum((unsigned char)*s)&&*s!='_'&&*s!='-'&&*s!='.')return 0;return 1;}
 static void braw(builder*b,const char*s){size_t n=strlen(s);if(b->n+n>=b->cap)return;memcpy(b->s+b->n,s,n);b->n+=n;b->s[b->n]=0;}
 static void bstr(builder*b,const char*s){braw(b,"\"");for(;s&&*s;s++){char t[3]={0};if(*s=='"'||*s=='\\'){t[0]='\\';t[1]=*s;braw(b,t);}else if(*s=='\n')braw(b,"\\n");else if(*s=='\r')braw(b,"\\r");else if((unsigned char)*s<32)braw(b," ");else{t[0]=*s;braw(b,t);}}braw(b,"\"");}
-static int load_catalog(plugin_entry*items,size_t*count){char*data=NULL;size_t len=0;*count=0;if(read_text(catalog_path(),&data,&len,2*1024*1024))return -1;char*p=strstr(data,"\"plugins\"");if(!p||(p=strchr(p,'['))==NULL){free(data);return -1;}p++;while(*p&&*p!=']'&&*count<PLUGIN_MAX){while(*p&&(isspace((unsigned char)*p)||*p==','))p++;if(*p==']'||!*p)break;if(*p!='{'){p++;continue;}char*end=obj_end(p);if(!end)break;char saved=*end;*end=0;plugin_entry*e=&items[*count];memset(e,0,sizeof(*e));field_string(p,"id",e->id,sizeof(e->id));field_string(p,"name",e->name,sizeof(e->name));field_string(p,"description",e->description,sizeof(e->description));field_string(p,"author",e->author,sizeof(e->author));field_string(p,"url",e->url,sizeof(e->url));field_string(p,"note",e->note,sizeof(e->note));e->official=field_bool(p,"official");{const char*m=strstr(p,"\"modes\"");const char*a=m?strchr(m,'['):NULL;const char*z=a?strchr(a,']'):NULL;if(a&&z&&(size_t)(z-a)<sizeof(e->modes)){memcpy(e->modes,a+1,(size_t)(z-a-1));e->modes[z-a-1]=0;}}if(safe_id(e->id))(*count)++;*end=saved;p=end;}free(data);return 0;}
+static int load_catalog_file(const char*path,plugin_entry*items,size_t*count){char*data=NULL;size_t len=0;*count=0;if(read_text(path,&data,&len,2*1024*1024))return -1;char*p=strstr(data,"\"plugins\"");if(!p||(p=strchr(p,'['))==NULL){free(data);return -1;}p++;while(*p&&*p!=']'&&*count<PLUGIN_MAX){while(*p&&(isspace((unsigned char)*p)||*p==','))p++;if(*p==']'||!*p)break;if(*p!='{'){p++;continue;}char*end=obj_end(p);if(!end)break;char saved=*end;*end=0;plugin_entry*e=&items[*count];memset(e,0,sizeof(*e));field_string(p,"id",e->id,sizeof(e->id));field_string(p,"name",e->name,sizeof(e->name));field_string(p,"description",e->description,sizeof(e->description));field_string(p,"author",e->author,sizeof(e->author));field_string(p,"url",e->url,sizeof(e->url));field_string(p,"note",e->note,sizeof(e->note));e->official=field_bool(p,"official");{const char*m=strstr(p,"\"modes\"");const char*a=m?strchr(m,'['):NULL;const char*z=a?strchr(a,']'):NULL;if(a&&z&&(size_t)(z-a)<sizeof(e->modes)){memcpy(e->modes,a+1,(size_t)(z-a-1));e->modes[z-a-1]=0;}}if(safe_id(e->id))(*count)++;*end=saved;p=end;}free(data);return 0;}
+static int load_catalog(plugin_entry*items,size_t*count){char path[512];for(int i=0;catalog_path(i,path,sizeof(path))==0;i++)if(load_catalog_file(path,items,count)==0&&*count)return 0;*count=0;return -1;}
 static const plugin_entry *catalog_find(plugin_entry*a,size_t n,const char*id){for(size_t i=0;i<n;i++)if(!strcmp(a[i].id,id))return &a[i];return NULL;}
 static int plugin_names(char names[][96],size_t*count){DIR*d=opendir(plugin_dir());struct dirent*e;*count=0;if(!d)return -1;while((e=readdir(d))&&*count<PLUGIN_MAX){if(e->d_name[0]=='.'||!safe_id(e->d_name))continue;char path[512];struct stat st;if(join_path(path,sizeof(path),plugin_dir(),e->d_name,NULL)==0&&stat(path,&st)==0&&S_ISDIR(st.st_mode)){size_t z=strlen(e->d_name);if(z<96){memcpy(names[*count],e->d_name,z+1);(*count)++;}}}closedir(d);for(size_t i=0;i<*count;i++)for(size_t j=i+1;j<*count;j++)if(strcmp(names[i],names[j])>0){char t[96];strcpy(t,names[i]);strcpy(names[i],names[j]);strcpy(names[j],t);}return 0;}
 static int manifest(const char*folder,char*data,size_t cap,char*name,size_t ncap,char*version,size_t vcap,char*id,size_t icap,char*description,size_t dcap,char*open_link,size_t lcap){char path[512],*raw=NULL;size_t n=0;if(join_path(path,sizeof(path),plugin_dir(),folder,"opencreator-plugin.json")!=0)return -1;if(read_text(path,&raw,&n,PLUGIN_TEXT))return -1;if(n+1>cap){free(raw);return -1;}memcpy(data,raw,n+1);field_string(raw,"name",name,ncap);field_string(raw,"version",version,vcap);field_string(raw,"id",id,icap);field_string(raw,"description",description,dcap);field_string(raw,"open_link",open_link,lcap);free(raw);return 0;}

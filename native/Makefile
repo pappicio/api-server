@@ -13,6 +13,6 @@ build/api-server-native: $(SRC) src/api.h
 mipsel:
 	./build-mipsel.sh
 test: host
-	sh ./tests/test-host.sh && sh ./tests/test-jobs.sh && sh ./tests/test-commands.sh
+	sh ./tests/test-host.sh && sh ./tests/test-jobs.sh && sh ./tests/test-commands.sh && sh ./tests/test-catalog.sh
 clean:
 	rm -f build/api-server-native build/api-server-native-mipsel build/api-server-native-asan
