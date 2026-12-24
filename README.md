@@ -153,6 +153,20 @@ The dashboard provides controls for switching between:
 - HelixScreen.
 - HappyScreen.
 
+### OpenCreator commands
+
+Under Controls there is a button for each command in `/usr/data/opencreator/startup/commands`
+(`oc-switchscreen` is left out: the screens have their own buttons). The folder is read every time,
+the output shows in the page, and in Tunneled mode only the ones that work there are shown.
+Restarting Klipper and updating OpenCreator are refused during a print.
+
+A command this plugin does not know is shown but off, because it runs as root. Allow it in
+`/usr/data/opencreator/api-server.json`:
+
+```json
+"enabled_commands": ["name.sh"]
+```
+
 ### Plugin information
 
 The dashboard can discover installed plugins by reading their manifests under:
@@ -363,6 +377,8 @@ Supported calibration resources include:
 | POST | `/api/screen/grumpy` | Switch to GrumpyScreen |
 | POST | `/api/screen/helix` | Switch to HelixScreen |
 | POST | `/api/screen/happy` | Switch to HappyScreen |
+| GET | `/api/oc-commands` | OpenCreator commands that can be run |
+| POST | `/api/oc-commands/run` | Run one: `{"name":"...","args":"..."}`, header `X-OC-Update: 1` |
 
 ### Synchronization and commands
 

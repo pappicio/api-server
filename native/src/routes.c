@@ -104,6 +104,12 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (update_pitemp(request,fd) != 0) { json_error(fd,400,"Bad Request","Invalid temperature value"); return; }
             return;
         }
+        if (!strcmp(path,"/api/oc-commands/run")) {
+            char guard[8], *data=NULL; size_t len=0; int status=500; const char *body=strstr(request,"\r\n\r\n");
+            if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+            if (oc_commands_run(body?body+4:"",&data,&len,&status)!=0 || !data) { json_error(fd,500,"Internal Server Error","Command failed"); return; }
+            send_response(fd,status,status==409?"Conflict":status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
+        }
         if (!strcmp(path,"/api/plugin-job") || !strcmp(path,"/api/plugin-job/input")) {
             /* the custom header makes a browser on another site ask first (CORS), and we never say yes */
             char guard[8], *data=NULL; size_t len=0; int status=500; const char *body=strstr(request,"\r\n\r\n");
@@ -234,6 +240,11 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
         char p[512];
         if (snprintf(p,sizeof(p),"%s/../firmwareRes/config/levelData",base_dir()) >= (int)sizeof(p)) { json_error(fd,500,"Internal Server Error","Path too long"); return; }
         serve_file(fd,p,"text/plain; charset=utf-8"); return;
+    }
+    if (!strcmp(path,"/api/oc-commands")) {
+        char *data=NULL; size_t len=0;
+        if (oc_commands_list(&data,&len)!=0) { json_error(fd,500,"Internal Server Error","Unable to list the commands"); return; }
+        send_response(fd,200,"OK","application/json; charset=utf-8",data,len); free(data); return;
     }
     if (!strcmp(path,"/api/commands")) {
         const char *b="{\"screens\":[\"grumpy\",\"helix\",\"happy\"],\"modes\":[\"tunneled\",\"soc\"]}";

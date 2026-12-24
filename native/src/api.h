@@ -25,6 +25,12 @@ int oc_check_plugin_update(const char *id, char **json, size_t *len, int *status
 int oc_plugin_job_start(const char *body, char **json, size_t *len, int *status);
 int oc_plugin_job_status(char **json, size_t *len);
 int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status);
+int oc_job_field(const char *body, const char *key, char *out, size_t cap);
+int oc_job_running(void);
+int oc_job_run(const char *cmd, const char *meta);
+/* commands.c: OpenCreator's startup/commands */
+int oc_commands_list(char **json, size_t *len);
+int oc_commands_run(const char *body, char **json, size_t *len, int *status);
 void oc_handle_request(int fd, const char *peer, const char *request);
 /* inject.c: OpenCreator integration in Mainsail and Fluidd */
 void oc_inject_webuis(void);

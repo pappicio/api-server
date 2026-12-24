@@ -104,11 +104,15 @@ static int start(const char*cmd,const char*meta){
     return WIFEXITED(st)&&WEXITSTATUS(st)==0?0:-1;
 }
 
-static int field(const char*body,const char*key,char*out,size_t cap){char needle[64];snprintf(needle,sizeof(needle),"\"%s\"",key);const char*p=strstr(body?body:"",needle);size_t n=0;if(!p||!(p=strchr(p+strlen(needle),':')))return -1;while(*++p==' '){}if(*p!='"')return -1;p++;while(*p&&*p!='"'){char c=*p++;if(c=='\\'&&*p){char x=*p++;c=x=='n'?'\n':x=='r'?'\r':x=='t'?'\t':x;if(x=='u'&&isxdigit((unsigned char)p[0])&&isxdigit((unsigned char)p[1])&&isxdigit((unsigned char)p[2])&&isxdigit((unsigned char)p[3])){char h[5]={p[0],p[1],p[2],p[3],0};c=(char)strtol(h,NULL,16);p+=4;}}if(n+1>=cap)return -1;out[n++]=c;}out[n]=0;return 0;}
+int oc_job_field(const char*body,const char*key,char*out,size_t cap){char needle[64];snprintf(needle,sizeof(needle),"\"%s\"",key);const char*p=strstr(body?body:"",needle);size_t n=0;if(!p||!(p=strchr(p+strlen(needle),':')))return -1;while(*++p==' '){}if(*p!='"')return -1;p++;while(*p&&*p!='"'){char c=*p++;if(c=='\\'&&*p){char x=*p++;c=x=='n'?'\n':x=='r'?'\r':x=='t'?'\t':x;if(x=='u'&&isxdigit((unsigned char)p[0])&&isxdigit((unsigned char)p[1])&&isxdigit((unsigned char)p[2])&&isxdigit((unsigned char)p[3])){char h[5]={p[0],p[1],p[2],p[3],0};c=(char)strtol(h,NULL,16);p+=4;}}if(n+1>=cap)return -1;out[n++]=c;}out[n]=0;return 0;}
+
+/* for commands.c: the same terminal, one job at a time */
+int oc_job_running(void){return job_running();}
+int oc_job_run(const char*cmd,const char*meta){return start(cmd,meta);}
 
 int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
     char action[32]="",id[96]="",url[320]="",force[8]="",cmd[1400],meta[512],dir[600],mode[32],state[64];int paused=0;struct stat st;
-    field(body,"action",action,sizeof(action));field(body,"id",id,sizeof(id));field(body,"url",url,sizeof(url));field(body,"force",force,sizeof(force));
+    oc_job_field(body,"action",action,sizeof(action));oc_job_field(body,"id",id,sizeof(id));oc_job_field(body,"url",url,sizeof(url));oc_job_field(body,"force",force,sizeof(force));
     if(job_running()){reply(json,len,status,409,"{\"success\":false,\"error\":\"Another plugin job is still running\"}");return 0;}
     if(strcmp(action,"install-url")&&!safe_id(id)){reply(json,len,status,400,"{\"success\":false,\"error\":\"Invalid plugin ID\"}");return 0;}
     snprintf(dir,sizeof(dir),"%s/%s",plugin_dir(),id);
@@ -163,7 +167,7 @@ int oc_plugin_job_status(char**json,size_t*len){
 int oc_plugin_job_input(const char*body,char**json,size_t*len,int*status){
     char text[1024],p[512];
     if(!job_running()){reply(json,len,status,409,"{\"success\":false,\"error\":\"No job is running\"}");return 0;}
-    if(field(body,"text",text,sizeof(text))!=0){reply(json,len,status,400,"{\"success\":false,\"error\":\"Missing text\"}");return 0;}
+    if(oc_job_field(body,"text",text,sizeof(text))!=0){reply(json,len,status,400,"{\"success\":false,\"error\":\"Missing text\"}");return 0;}
     jpath(p,sizeof(p),"input");
     int fd=open(p,O_WRONLY|O_NONBLOCK);
     if(fd<0){reply(json,len,status,409,"{\"success\":false,\"error\":\"The job does not take input\"}");return 0;}
