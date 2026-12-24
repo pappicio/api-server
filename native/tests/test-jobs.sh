@@ -35,11 +35,19 @@ printf '=== x starting: a.sh\nhello\n' > "$TMP/logs/oc-plugin-demo-ok.log"
 printf '=== x starting: b.sh\nTraceback: boom\n=== y exited (1), starting again in 5 s\n' > "$TMP/logs/oc-plugin-demo-bad.log"
 python3 "$ROOT/native/tests/mock-moonraker.py" >/dev/null 2>&1 & MOCK_PID=$!
 for _ in $(seq 1 50); do curl -sS http://127.0.0.1:17125/ >/dev/null 2>&1 && break; sleep 0.1; done
+# the SSH accounts of the "Creator": administrators and a normal user
+H=$(openssl passwd -6 pw); H2=$(openssl passwd -1 'pà"\w')
+printf 'opencreator:x:0:0::/:/bin/sh\nadm:x:0:0::/:/bin/sh\npi:x:1000:1000::/:/bin/sh\nlocked:x:0:0::/:/bin/sh\nnologin:x:0:0::/:/sbin/nologin\n' > "$TMP/passwd"
+printf 'opencreator:%s:1::::::\nadm:%s:1::::::\npi:%s:1::::::\nlocked:!:1::::::\nnologin:%s:1::::::\n' "$H" "$H2" "$H" "$H" > "$TMP/shadow"
+export OC_API_PASSWD_FILE="$TMP/passwd" OC_API_SHADOW_FILE="$TMP/shadow"
+start_server() {
 OC_MOONRAKER_HOST=127.0.0.1 OC_MOONRAKER_PORT=17125 OC_API_BASE_DIR="$TMP/base" OC_API_DASHBOARD_DIR="$TMP/frontend" \
 OC_API_PLUGIN_DIR="$TMP/plugins" OC_API_PLUGIN_CATALOG="$TMP/catalog.json" OC_API_PLUGIN_MANAGER="$TMP/oc-plugin" \
 OC_API_PLUGIN_LOGS="$TMP/logs" OC_API_JOB_DIR="$TMP/job" OC_API_GIT=/bin/true \
 "$ROOT/native/build/api-server-native" >"$TMP/server.log" 2>&1 & PID=$!
 for _ in $(seq 1 50); do curl -fsS $B/api/status >/dev/null 2>&1 && break; sleep 0.1; done
+}
+start_server
 
 # service states
 curl -fsS $B/api/plugins/report > "$TMP/report.json"
@@ -54,13 +62,42 @@ assert s["off"]["state"] == "stopped", s
 PY
 echo "PASS services"
 
-post() { curl -sS -X POST -H 'X-OC-Update: 1' -H 'Content-Type: application/json' "$B$1" --data "$2"; }
+raw() { curl -sS -X POST -H 'X-OC-Update: 1' "$B$1" --data "$2"; }
+post() { case "$1$2" in /api/plugin-job*'"action":"update"'*|/api/plugin-job*'"action":"force-update"'*) raw "$1" "$2" ;; /api/plugin-job*) raw "$1" "${2%\}},\"user\":\"opencreator\",\"password\":\"pw\"}" ;; *) raw "$1" "$2" ;; esac; }
 [ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST $B/api/plugin-job --data '{"action":"update","id":"demo"}')" = 403 ] || fail "header guard"
 post /api/plugin-job '{"action":"update","id":"../x"}' | grep -q 'Invalid plugin ID' || fail "id check"
 post /api/plugin-job '{"action":"install-url","url":"https://x.com/a b"}' | grep -q 'git URL' || fail "url check"
 post /api/plugin-job '{"action":"install-url","url":"https://x.com/a'"'"';reboot"}' | grep -q 'git URL' || fail "url quote"
 post /api/plugin-job '{"action":"update","id":"nope"}' | grep -q 'not installed' || fail "missing plugin"
+post /api/plugin-job '{"action":"remove","id":"nope"}' | grep -q 'not installed' || fail "remove: missing plugin"
+post /api/plugin-job '{"action":"remove","id":"../x"}' | grep -q 'Invalid' || fail "remove: bad id"
 echo "PASS validation"
+
+D='"action":"remove","id":"demo"'
+raw /api/plugin-job "{$D}" | grep -q '"need_login":true.*Password required' || fail "no password"
+raw /api/plugin-job "{$D,\"user\":\"opencreator\",\"password\":\"no\"}" | grep -q 'Wrong user or password' || fail "wrong password"
+raw /api/plugin-job "{$D,\"user\":\"pi\",\"password\":\"pw\"}" | grep -q 'not an administrator' || fail "not an administrator"
+raw /api/plugin-job "{$D,\"user\":\"pi\",\"password\":\"no\"}" | grep -q 'Wrong user' || fail "not an administrator, wrong password"
+raw /api/plugin-job "{$D,\"user\":\"locked\",\"password\":\"!\"}" | grep -q 'Wrong user' || fail "locked account"
+raw /api/plugin-job "{$D,\"user\":\"nologin\",\"password\":\"pw\"}" | grep -q 'Wrong user' || fail "nologin account"
+raw /api/plugin-job "{$D,\"user\":\"x\",\"password\":\"pw\"}" | grep -q 'Wrong user' || fail "unknown user"
+raw /api/plugin-job "{$D,\"user\":\"opencreator\",\"password\":\"pw\"}" | grep -q 'Too many' || fail "rate limit"
+[ -d "$TMP/plugins/demo" ] && [ ! -e "$TMP/job/log" ] || fail "something ran without a login"
+kill $PID; wait $PID 2>/dev/null || true; start_server
+raw /api/plugin-job "{$D,\"user\":\"adm\",\"password\":\"pà\\\"\\\\w\"}" | grep -q '"success":true' || fail "password with accents and quotes"
+for _ in $(seq 1 50); do J=$(curl -s $B/api/plugin-job); echo "$J" | grep -q '"running":false' && break; echo "$J" | grep -q '\]: ' && raw /api/plugin-job/input '{"text":"\u0003"}' >/dev/null; sleep 0.1; done
+grep -rq 'pw\|pà' "$TMP/job" && fail "password left on disk"
+echo "PASS login"
+
+mock() { curl -fsS -X POST http://127.0.0.1:17125/test/$1; }
+for a in '"install","id":"demo"' '"install-url","url":"https://x.com/a"' '"update","id":"demo"' '"force-update","id":"demo"' '"remove","id":"demo"' '"remove-all","id":"demo"'; do
+    mock printing; post /api/plugin-job "{\"action\":$a}" | grep -q 'is printing' || fail "printing: $a"
+    mock paused;   post /api/plugin-job "{\"action\":$a}" | grep -q 'is printing' || fail "paused: $a"
+    mock idle; mock gcode; post /api/plugin-job "{\"action\":$a}" | grep -q 'Klipper is busy' || fail "gcode running: $a"
+    mock idle; mock probe; post /api/plugin-job "{\"action\":$a}" | grep -q 'Klipper is busy' || fail "manual probe: $a"
+    mock idle
+done
+echo "PASS blocked while printing or calibrating"
 
 post /api/plugin-job '{"action":"update","id":"demo"}' | grep -q '"success":true' || fail "start"
 post /api/plugin-job '{"action":"update","id":"demo"}' | grep -q 'still running' || fail "one job at a time"

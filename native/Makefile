@@ -2,8 +2,8 @@
 # Creator 5 MIPS: native/build-mipsel.sh
 CC ?= cc
 CFLAGS ?= -Os -Wall -Wextra -Werror -std=c99
-LDFLAGS ?= -pthread
-SRC = src/main.c src/routes.c src/config.c src/moonraker.c src/sync.c src/dashboard.c src/plugins.c src/jobs.c src/inject.c src/bridge.c src/commands.c
+LDFLAGS ?= -pthread -lcrypt
+SRC = src/main.c src/routes.c src/config.c src/moonraker.c src/sync.c src/dashboard.c src/plugins.c src/jobs.c src/inject.c src/bridge.c src/commands.c src/auth.c
 .PHONY: all host mipsel test clean
 all: host
 host: build/api-server-native

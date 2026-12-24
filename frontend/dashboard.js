@@ -196,7 +196,8 @@
                 window.alert("Use a git URL like https://github.com/user/plugin");
                 return;
             }
-            if (runJob("Install plugin", `oc-plugin install ${value}`, { action: "install-url", url: value })) urlDraft = "";
+            runJob("Install plugin", `oc-plugin install ${value}`, { action: "install-url", url: value })
+                .then(started => { if (started) urlDraft = ""; });
         });
         block.appendChild(form);
         if (typing !== null) { url.focus(); url.setSelectionRange(typing, typing); }
@@ -265,6 +266,13 @@
                     card.appendChild(el("p", "oc-pl-warning", `${sv.name}: ${sv.detail}`));
             }
             const actions = el("div", "oc-pl-actions");
+            if (/^https?:\/\//i.test(plugin.open_link || "")) {
+                const open = el("a", "oc-pl-button primary", "Open");
+                open.href = plugin.open_link;
+                open.target = "_blank";
+                open.rel = "noopener noreferrer";
+                actions.appendChild(open);
+            }
             const add = (label, cls, title, question, body) => {
                 const b = el("button", cls, label);
                 b.type = "button";
@@ -275,7 +283,7 @@
             if (!plugin.installed && plugin.note) card.appendChild(el("p", "oc-pl-note", plugin.note));
             if (!plugin.installed && plugin.author) card.appendChild(el("small", "", `By ${plugin.author}`));
             if (!plugin.installed) {
-                add("Install", "oc-pl-button primary", `Install ${plugin.name}`, `oc-plugin install ${plugin.id}`,
+                if (plugin.compatible !== false) add("Install", "oc-pl-button primary", `Install ${plugin.name}`, `oc-plugin install ${plugin.id}`,
                     { action: "install", id: plugin.id });
             } else {
                 if (plugin.update === "update")
@@ -285,6 +293,16 @@
                     add("Force Update", "oc-pl-button danger", `Force update ${plugin.name}`,
                         `Discards the local changes to the tracked files of ${plugin.id}, then oc-plugin update. Untracked files (settings, data) are kept.`,
                         { action: "force-update", id: plugin.id });
+                const remove = el("button", "oc-pl-button danger", "Remove");
+                remove.type = "button";
+                remove.disabled = reportBusy;
+                remove.addEventListener("click", async () => {
+                    const action = await askRemove(plugin.name, plugin.id === "api-server"
+                        ? "This is the API Server itself: this page will stop working." : "");
+                    if (action) runJob(`Remove ${plugin.name}`, `oc-plugin remove ${plugin.id}` +
+                        (action === "remove" ? " (settings and data kept)" : ", with its settings and data"), { action, id: plugin.id });
+                });
+                actions.appendChild(remove);
             }
             if (actions.childNodes.length) card.appendChild(actions);
             grid.appendChild(card);
@@ -327,6 +345,29 @@
         return { back, box };
     }
 
+    // Remove: keeps the plugin's saved data unless told otherwise. Resolves "remove", "remove-all" or null.
+    function askRemove(name, text) {
+        return new Promise(resolve => {
+            const { back, box } = modal(`Remove ${name}?`);
+            if (text) box.appendChild(el("p", "", text));
+            const line = el("label", "oc-term-hide");
+            const all = el("input");
+            all.type = "checkbox";
+            line.append(all, document.createTextNode(" also delete its saved settings and data"));
+            box.appendChild(line);
+            const actions = el("div", "oc-pl-actions");
+            const add = (label, cls, value) => {
+                const node = el("button", cls, label);
+                node.type = "button";
+                node.addEventListener("click", () => { back.remove(); resolve(value()); });
+                actions.appendChild(node);
+            };
+            add("Remove", "oc-pl-button danger", () => all.checked ? "remove-all" : "remove");
+            add("Cancel", "oc-pl-button", () => null);
+            box.appendChild(actions);
+        });
+    }
+
     async function postJob(path, body) {
         const response = await fetch(JOB_API + path, {
             method: "POST",
@@ -338,17 +379,80 @@
 
     const SELF_HELP = "If it asks questions (SBC user, port, password), answer them over SSH on the Creator:\n  printf 'answer\\n' > /tmp/oc-api-plugin-job/input\n(an empty answer accepts the [default]).";
 
+    // User (the suggested one between brackets, unless another is typed) and password.
+    // Resolves with { user, password }, or null if cancelled.
+    function askLogin(title, text, where, suggested, error) {
+        return new Promise(resolve => {
+            const { back, box } = modal(title);
+            const form = el("form", "oc-command-form");
+            const lines = el("p", "", text);
+            lines.style.whiteSpace = "pre-wrap";
+            form.appendChild(lines);
+            if (error) form.appendChild(el("p", "oc-bad", error));
+            form.appendChild(el("small", "", where));
+            const field = (label, type, hint, complete) => {
+                const line = el("label", "oc-login-field", label);
+                const input = el("input", "oc-modal-input");
+                input.type = type;
+                input.placeholder = hint;
+                input.autocomplete = complete;
+                line.appendChild(input);
+                form.appendChild(line);
+                return input;
+            };
+            const user = field(`User [${suggested}]`, "text", suggested, "off");
+            user.spellcheck = false;
+            user.autocapitalize = "none";
+            const password = field("Password", "password", "", "current-password");
+            password.required = true;
+            const close = value => { back.remove(); resolve(value); };
+            const actions = el("div", "oc-pl-actions");
+            const ok = el("button", "oc-pl-button primary", "Confirm");
+            ok.type = "submit";
+            const cancel = el("button", "oc-pl-button", "Cancel");
+            cancel.type = "button";
+            cancel.addEventListener("click", () => close(null));
+            actions.append(ok, cancel);
+            form.appendChild(actions);
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                close({ user: user.value.trim() || suggested, password: password.value });
+            });
+            box.appendChild(form);
+            password.focus();
+        });
+    }
+
+    // Plugins are installed and removed only with the Creator's SSH account; updates just ask to confirm.
+    let socUser = "opencreator";
+    // Asks the login until it is right (or cancelled: null), then returns the server's answer.
+    async function postWithLogin(title, text, action, post) {
+        const updating = action === "update" || action === "force-update";
+        if (updating && !window.confirm(text)) return null;
+        let error = "", force = {};
+        for (;;) {
+            const login = updating ? {} : await askLogin(title, text, "SSH account of the Creator (SOC). It is not stored.", socUser, error);
+            if (!login) return null;
+            if (login.user) socUser = login.user;       // suggested again next time
+            let result = await post({ ...login, ...force });
+            if (result.need_force) {
+                if (!window.confirm("The print state cannot be read.\nAre you sure the printer is not printing?")) return null;
+                force = { force: "1" };
+                result = await post({ ...login, ...force });
+            }
+            if (updating || !result.need_login) return result;
+            error = result.error;
+        }
+    }
+
     // true if the job was started
     async function runJob(title, question, body) {
         const self = body.id === "api-server";
         const warning = self ? `\n\nThis updates the API Server itself: it stops until the update ends, so this page cannot pass on your answers. ${SELF_HELP}` : "";
-        if (jobOpen || !window.confirm(`${title}\n\n${question}${warning}`)) return false;
+        if (jobOpen) return false;
         try {
-            let result = await postJob("", body);
-            if (result.need_force) {
-                if (!window.confirm("The print state cannot be read.\nAre you sure the printer is not printing?")) return false;
-                result = await postJob("", { ...body, force: "1" });
-            }
+            const result = await postWithLogin(title, question + warning, body.action, extra => postJob("", { ...body, ...extra }));
+            if (!result) return false;
             if (!result.success && /still running/.test(result.error || "")) {
                 // e.g. its window was closed while it waited for an answer: show it again
                 showJob("Running job");

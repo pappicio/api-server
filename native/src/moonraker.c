@@ -40,7 +40,7 @@ static int find_json_true(const char *json, const char *key) {
     return !strncmp(p, "true", 4);
 }
 
-int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t state_cap, int *paused) {
+static int query_state(const char *mode, char *state, size_t state_cap, int *paused, int *busy) {
     const char *host;
     const char *port = getenv("OC_MOONRAKER_PORT");
     struct addrinfo hints, *list = NULL, *it;
@@ -75,7 +75,7 @@ int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t stat
     }
     freeaddrinfo(list);
     if (fd < 0) return -1;
-    snprintf(request, sizeof(request), "GET /printer/objects/query?print_stats&pause_resume HTTP/1.0\r\nHost: %s\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", host);
+    snprintf(request, sizeof(request), "GET /printer/objects/query?print_stats&pause_resume&idle_timeout&manual_probe HTTP/1.0\r\nHost: %s\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", host);
     if (write(fd, request, strlen(request)) != (ssize_t)strlen(request)) goto done;
     response = malloc(RESPONSE_LIMIT + 1); if (!response) goto done;
     while (used < RESPONSE_LIMIT) {
@@ -94,6 +94,14 @@ int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t stat
         if (!print_stats || find_json_string(print_stats, "state", state, state_cap) != 0) { free(print_stats);free(pause_resume);free(response); goto done; }
         *paused = pause_resume ? find_json_true(pause_resume, "is_paused") : 0;
         free(print_stats);free(pause_resume);
+        if (busy) {
+            /* idle_timeout says "Printing" while Klipper runs any G-code (homing, calibrations, macros...);
+               manual_probe is waiting for the user in a Z calibration */
+            char *idle = find_json_object(body, "idle_timeout"), *probe = find_json_object(body, "manual_probe"), what[32];
+            *busy = (idle && !find_json_string(idle, "state", what, sizeof(what)) && !strcmp(what, "Printing")) ||
+                    (probe && find_json_true(probe, "is_active"));
+            free(idle); free(probe);
+        }
         if (*paused) snprintf(state, state_cap, "paused");
         else {
             size_t i; for (i=0; state[i]; ++i) if (state[i]>='A' && state[i]<='Z') state[i]=(char)(state[i]-'A'+'a');
@@ -102,6 +110,19 @@ int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t stat
     free(response); rc = 0;
 done:
     close(fd); return rc;
+}
+
+int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t state_cap, int *paused) {
+    return query_state(mode, state, state_cap, paused, NULL);
+}
+
+/* May Klipper or Moonraker be restarted now? 0 yes, 1 a print is running or paused, 2 Klipper is doing
+   something else (calibration, homing, a macro), -1 it cannot be read. */
+int oc_moonraker_busy_for_mode(const char *mode) {
+    char state[64]; int paused = 0, busy = 0;
+    if (query_state(mode, state, sizeof(state), &paused, &busy) != 0) return -1;
+    if (paused || !strcmp(state, "printing") || !strcmp(state, "paused")) return 1;
+    return busy ? 2 : 0;
 }
 
 int oc_moonraker_print_state(char *state, size_t state_cap, int *paused) {

@@ -177,9 +177,9 @@ static int answer(char **json, size_t *len, int *status, int code, const char *t
 #define FAIL(code, text) return answer(json, len, status, code, "{\"success\":false,\"error\":\"" text "\"}")
 
 int oc_commands_run(const char *body, char **json, size_t *len, int *status) {
-    char name[NAME_CAP] = "", args[ARGS_CAP] = "", force[8] = "", path[640], mode[32], state[64];
+    char name[NAME_CAP] = "", args[ARGS_CAP] = "", force[8] = "", path[640], mode[32];
     char text[600], usage[200], interp[128], cmd[2600], meta[128];
-    const known_script *k; size_t n; int paused = 0;
+    const known_script *k; size_t n; int busy;
 
     if (oc_job_field(body, "name", name, sizeof(name)) || script_path(name, path, sizeof(path))) FAIL(404, "Command not found");
     if (strstr(body, "\"args\"") && oc_job_field(body, "args", args, sizeof(args))) FAIL(400, "Parameters too long or not valid");
@@ -195,9 +195,12 @@ int oc_commands_run(const char *body, char **json, size_t *len, int *status) {
     if (oc_job_running()) FAIL(409, "Another job is still running");
     /* what an unknown script does is not known: treated like the ones that stop Klipper */
     if ((!k || k->idle) && strcmp(force, "1")) {
-        if (oc_moonraker_print_state_for_mode(mode, state, sizeof(state), &paused))
+        busy = oc_moonraker_busy_for_mode(mode);
+        if (busy < 0)
             return answer(json, len, status, 200, "{\"success\":false,\"need_force\":true,\"error\":\"The print state cannot be read\"}");
-        if (!strcmp(state, "printing") || paused || !strcmp(state, "paused")) FAIL(409, "The printer is printing: try again when it is idle");
+        if (busy == 1) FAIL(409, "The printer is printing: try again when it is idle");
+        /* restarting Klipper is also the way out of a macro that hangs */
+        if (busy == 2 && strcmp(name, "restart-klipper.sh")) FAIL(409, "Klipper is busy (calibration, homing or a macro): try again when it is idle");
     }
 
     read_header(path, text, sizeof(text), usage, sizeof(usage), interp, sizeof(interp));

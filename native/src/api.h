@@ -8,6 +8,7 @@ int oc_read_config(const char *name, char **data, size_t *len);
 int oc_read_file(const char *path, char **data, size_t *len, size_t limit);
 int oc_moonraker_print_state(char *state, size_t state_cap, int *paused);
 int oc_moonraker_print_state_for_mode(const char *mode, char *state, size_t state_cap, int *paused);
+int oc_moonraker_busy_for_mode(const char *mode);
 int oc_moonraker_gcode_for_mode(const char *mode, const char *script);
 int oc_sync_zsafe(const char *current_mode);
 int oc_change_mode(const char *target, char *message, size_t message_cap);
@@ -25,6 +26,8 @@ int oc_check_plugin_update(const char *id, char **json, size_t *len, int *status
 int oc_plugin_job_start(const char *body, char **json, size_t *len, int *status);
 int oc_plugin_job_status(char **json, size_t *len);
 int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status);
+/* auth.c: SSH account of the Creator. NULL if right, else the error */
+const char *oc_check_login(const char *user, const char *password);
 int oc_job_field(const char *body, const char *key, char *out, size_t cap);
 int oc_job_running(void);
 int oc_job_run(const char *cmd, const char *meta);

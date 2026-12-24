@@ -551,3 +551,4 @@ body {
 .oc-command-form { display: flex; flex-direction: column; gap: 10px; }
 .oc-command-form p { margin: 0; }
 .oc-command-form small { color: #94a3b8; overflow-wrap: anywhere; }
+.oc-login-field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #cbd5e1; }

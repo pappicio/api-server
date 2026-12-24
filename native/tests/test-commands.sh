@@ -53,6 +53,9 @@ echo "PASS run"
 curl -fsS -X POST http://127.0.0.1:17125/test/printing
 for n in restart-klipper.sh oc-update new.sh; do run "{\"name\":\"$n\"}" | grep -q 'is printing' || fail "print guard: $n"; done
 run '{"name":"restart-gui.sh"}' | grep -q '"success":true' || fail "gui while printing"; end
+curl -fsS -X POST http://127.0.0.1:17125/test/idle; curl -fsS -X POST http://127.0.0.1:17125/test/gcode
+run '{"name":"oc-update"}' | grep -q 'Klipper is busy' || fail "busy guard"
+run '{"name":"restart-klipper.sh"}' | grep -q '"success":true' || fail "restart of a busy Klipper"; end
 curl -fsS -X POST http://127.0.0.1:17125/test/unavailable
 run '{"name":"restart-klipper.sh"}' | grep -q 'need_force' || fail "unknown state"
 run '{"name":"restart-klipper.sh","force":"1"}' | grep -q '"success":true' || fail "forced"; end
