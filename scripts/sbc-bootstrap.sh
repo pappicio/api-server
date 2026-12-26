@@ -16,9 +16,10 @@ MDNS_URL="${OC_MDNS_SBC_URL:-https://github.com/pappicio/oc-tunneled-mdns.git}"
 MM_URL="${OC_MM_URL:-https://github.com/pappicio/oc-tunneled-mode-monitor.git}"
 PLUGINS="${OC_PLUGINS_DIR:-$HOME/printer_data/plugins}"
 
+OC_NO_PEER=1
 OC_MDNS_NO_PEER=1        # we come from the Creator: no SSH back to it
 OC_MDNS_CREATOR_IP="${1:-}"
-export OC_MDNS_NO_PEER OC_MDNS_CREATOR_IP
+export OC_NO_PEER OC_MDNS_NO_PEER OC_MDNS_CREATOR_IP
 PATH="/usr/local/bin:$PATH"; export PATH
 
 [ "$(id -u)" != 0 ] || { echo "ERROR: log in as the normal user (e.g. pi), not root"; exit 1; }

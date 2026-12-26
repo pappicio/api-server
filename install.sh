@@ -2,6 +2,10 @@
 #!/opt/bin/sh
 set -eu
 
+OC_PEER_OUT="$(mktemp 2>/dev/null || echo "/tmp/oc-peer.$$")"; export OC_PEER_OUT    # its answers, for the SBC step below
+# Other side (SoC / SBC), mDNS, API Server and Mode Monitor: asks, and installs only what is missing. Never fatal.
+sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/oc-peer.sh" soc "${1:-}" || true
+
 # opencreator-mdns provides opencreatorsoc.local / opencreatorsbc.local.
 # New install: required. Update of an installed plugin: only a warning.
 PLUGINS_DIR="$(dirname -- "${OC_PLUGIN_DIR:-/usr/data/opencreator/plugins/this}")"
@@ -78,6 +82,11 @@ if [ -z "$REMOTE_HOST" ] && "$PYTHON" -I "$PLUGIN_DIR/scripts/sbc_install.py" de
     echo "[API Server] SBC detected: $REMOTE_HOST"
 fi
 
+# Installed from another plugin, here or on the SBC: the SBC address comes from there ("none": no SBC).
+[ -n "$REMOTE_HOST" ] || REMOTE_HOST="${OC_API_REMOTE_HOST:-}"
+[ -n "$REMOTE_HOST" ] || REMOTE_HOST="$(sed -n 's/^HOST=//p' "$OC_PEER_OUT" 2>/dev/null || true)"
+[ -n "$REMOTE_HOST" ] || ! grep -q '^PEER=no' "$OC_PEER_OUT" 2>/dev/null || REMOTE_HOST=none
+
 # Ask for initial settings only during a fresh interactive installation.
 if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$REMOTE_HOST" ]; then
     if ( : </dev/tty ) 2>/dev/null; then
@@ -87,6 +96,8 @@ if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$REMOTE_HOST" ]; then
         echo "[API Server] No terminal available. Continuing in local-only mode."
     fi
 fi
+
+[ "$REMOTE_HOST" != none ] || REMOTE_HOST=""
 
 if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$SYNC_VALUE" ]; then
     if ( : </dev/tty ) 2>/dev/null; then
@@ -377,10 +388,14 @@ else
     echo "[API Server] WARNING: oc-plugin not found, opencreator-mdns not installed."
 fi
 
-# Mode Monitor on the SBC (skipped when no SBC answers).
-OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
-    sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
-    echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
+# Mode Monitor on the SBC: updated too. Not when it was just installed, when there is no SBC, or when
+# another plugin is installing the API Server (OC_NO_PEER=1).
+if [ "${OC_NO_PEER:-}" != 1 ] && ! grep -Eq '^(PEER=no|SSH=1)' "$OC_PEER_OUT" 2>/dev/null; then
+    OC_CREATOR_HOST="$CREATOR_HOST" OC_PLUGIN_DIR="$PLUGIN_DIR" \
+        sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
+        echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
+fi
+rm -f "$OC_PEER_OUT"
 
 # Restart API Server after installation or update.
 sh "$PLUGIN_DIR/restart.sh"
