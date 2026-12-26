@@ -17,7 +17,20 @@ if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
     exit 0
 fi
 
-# Linked with OpenCreator's own link (oc-plugin link): an old Mode Monitor is updated through it, without SSH
+# Linked (oc-plugin link): the Mode Monitor there updates itself when asked, in both modes, without SSH
+S="$PLUGIN_DIR/scripts/oc_setup.py"
+if "$PYTHON" -I "$S" check "$SBC_IP" 2>/dev/null; then
+    for id in oc-tunneled-mdns oc-tunneled-mode-monitor; do "$PYTHON" -I "$S" install "$id" || true; done
+    for _ in 1 2 3 4 5 6 7 8; do            # it is starting again
+        sleep 2
+        if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
+            echo "[API Server] SBC: up to date, no SSH needed."
+            exit 0
+        fi
+    done
+fi
+
+# An older Mode Monitor: OpenCreator's link updates it, in tunneled mode
 OCP=/usr/data/opencreator/plugin-manager/oc-plugin
 if sh "$OCP" --on sbc list 2>/dev/null | grep -q "^oc-tunneled-mode-monitor "; then
     echo "[API Server] Updating the Mode Monitor through the link with the SBC..."

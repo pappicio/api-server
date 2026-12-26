@@ -93,6 +93,15 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     snprintf(path, sizeof(path), "%s", target); char *q = strchr(path, '?'); if (q) *q='\0';
     size_t plen=strlen(path); while (plen>1 && path[plen-1]=='/') path[--plen]='\0';
     if (handle_bridge(fd,peer,method,path,request)) return;
+    /* the plugins of the SBC, for this machine's Dashboard: the Mode Monitor there answers, and checks user and password */
+    if (!strcmp(path,"/api/sbc-plugins") || !strncmp(path,"/api/sbc-plugins/",17)) {
+        const char *body=strstr(request,"\r\n\r\n"); char guard[8], *data=NULL; size_t len=0; int status=502, post=!strcmp(method,"POST");
+        if (!post && strcmp(method,"GET")) { json_error(fd,404,"Not Found","Endpoint not found"); return; }
+        if (post && (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1"))) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+        body = post && body ? body+4 : "";
+        if (oc_remote_request(method,target,*body?"application/json":NULL,post?"X-OC-Update: 1\r\n":"",body,strlen(body),strchr(target,'?')?180:20,&data,&len,&status)!=0) { json_error(fd,502,"Bad Gateway","The SBC does not answer"); return; }
+        send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
+    }
     if (!strcmp(method,"POST")) {
         if (!strcmp(path,"/api/screen/grumpy") || !strcmp(path,"/api/screen/helix") || !strcmp(path,"/api/screen/happy")) {
             const char *screen = path + strlen("/api/screen/");
@@ -109,6 +118,11 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
             if (oc_commands_run(body?body+4:"",&data,&len,&status)!=0 || !data) { json_error(fd,500,"Internal Server Error","Command failed"); return; }
             send_response(fd,status,status==409?"Conflict":status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
+        }
+        if (!strcmp(path,"/api/oc-setup")) {
+            const char *body=strstr(request,"\r\n\r\n"); char *data=NULL; size_t len=0;
+            if (oc_setup_request(body?body+4:"",&data,&len)!=0 || !data) { json_error(fd,500,"Internal Server Error","oc_setup.py failed"); return; }
+            send_response(fd,200,"OK","application/json; charset=utf-8",data,len); free(data); return;
         }
         if (!strcmp(path,"/api/plugin-job") || !strcmp(path,"/api/plugin-job/input")) {
             /* the custom header makes a browser on another site ask first (CORS), and we never say yes */

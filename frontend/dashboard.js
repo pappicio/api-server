@@ -8,6 +8,7 @@
     const SYNC_API = new URL("/api/synchronization", document.currentScript.src).href;
     const COMMANDS_API = new URL("/api/oc-commands", document.currentScript.src).href;
     const JOB_API = new URL("/api/plugin-job", document.currentScript.src).href;
+    const SBC_API = new URL("/api/sbc-plugins", document.currentScript.src).href;
     let panel;
     let refreshTimer;
 
@@ -25,7 +26,7 @@
             "Data Synchronization": "oc-synchronization",
             "Temperatures": "oc-temperatures",
             "MCU boards": "oc-mcus",
-            "Community Projects": "oc-plugins"
+            "SOC Plugins": "oc-plugins"
         };
         if (sectionIds[title]) block.id = sectionIds[title];
         block.appendChild(el("h3", "", title));
@@ -161,7 +162,7 @@
     function drawPlugins() {
         const block = document.getElementById("oc-plugins");
         if (!block) return;
-        block.replaceChildren(el("h3", "", "Community Projects"));
+        block.replaceChildren(el("h3", "", "SOC Plugins"));
 
         const bar = el("div", "oc-pl-bar");
         for (const [label, check] of [["↻ Reload", false], ["Check for updates", true]]) {
@@ -474,7 +475,7 @@
         .replace(/\r+\n/g, "\n")
         .replace(/[^\n]*\r(?!\n)/g, "");
 
-    function showJob(title, lost) {
+    function showJob(title, lost, sbcJob) {
         jobOpen = true;
         const { back, box } = modal(title);
         box.classList.add("oc-term-box");
@@ -500,17 +501,23 @@
         const closeBtn = el("button", "oc-pl-button", "Close");
         closeBtn.type = "button";
         closeBtn.addEventListener("click", () => {
-            if (running && !window.confirm("The job is still running on the Creator.\nClose this window anyway? (it keeps running)")) return;
+            if (running && !window.confirm(`The job is still running on the ${sbcJob ? "SBC" : "Creator"}.\nClose this window anyway? (it keeps running)`)) return;
             closed = true;
             jobOpen = false;
             back.remove();
-            loadReport(false);
+            if (sbcJob) loadSbc(false);
+            else loadReport(false);
         });
         box.append(status, output, form, closeBtn);
 
         async function sendInput(text) {
             try {
-                const result = await postJob("/input", { text });
+                const result = !sbcJob ? await postJob("/input", { text })
+                    : await (await fetch(`${SBC_API}/job-input`, {
+                        method: "POST",
+                        headers: { "X-OC-Update": "1", "Content-Type": "application/json" },
+                        body: JSON.stringify({ job: sbcJob, text })
+                    })).json();
                 if (!result.success) status.textContent = result.error;
             } catch (error) {
                 status.textContent = "Cannot send: " + error.message;
@@ -529,8 +536,9 @@
         const poll = async () => {
             if (closed) return;
             try {
-                const response = await fetch(JOB_API, { cache: "no-store" });
+                const response = await fetch(sbcJob ? `${SBC_API}/job-status?job=${encodeURIComponent(sbcJob)}` : JOB_API, { cache: "no-store" });
                 const result = await response.json();
+                if (sbcJob && !result.success) throw new Error(result.error);     // the monitor is restarting
                 const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
                 output.textContent = cleanTerm(result.log || "");
                 if (atBottom) output.scrollTop = output.scrollHeight;
@@ -546,7 +554,7 @@
                 status.textContent = /[:?\]]\s*$/.test(last) ? "Waiting for your answer…" : "Running…";
             } catch (_) {
                 // updating the API Server stops it: the job keeps running, keep asking
-                status.textContent = lost || "The API Server is restarting (its own update). " +
+                status.textContent = sbcJob ? "Waiting for the SBC…" : lost || "The API Server is restarting (its own update). " +
                     "If the update asks something, answer over SSH: printf 'answer\\n' > /tmp/oc-api-plugin-job/input";
             }
             if (Date.now() < deadline) window.setTimeout(poll, 1000);
@@ -554,9 +562,227 @@
         poll();
     }
 
+    // ---- SBC Plugins: the ones on the SBC, through its Mode Monitor (this API Server passes the requests on) ----
+    const isUpToDate = p => p.installed && p.remote_reachable && !p.dirty && !(p.updates_available > 0);
+    const SBC_FILTERS = [
+        ["all", "All", () => true],
+        ["ok", "Up to date", isUpToDate],
+        ["upd", "To update", p => p.updates_available > 0 || !p.installed],
+        ["dirty", "Local changes", p => p.dirty],
+        ["off", "Unreachable", p => p.installed && !p.no_repo && p.remote_reachable === false],
+        ["down", "Stopped", p => (p.services || []).some(x => x.state !== "running")]
+    ];
+    let sbcData = null;
+    let sbcFilter = "all";
+    let sbcBusy = false;
+    let sbcMessage = "";
+    let sbcDraft = "";
+
+    function sbcCard(p) {
+        const card = el("article", "oc-pl-card" + (p.highlight ? " oc-pl-key" : ""));
+        card.appendChild(el("h4", "", p.name || p.id));
+
+        const badges = el("div", "oc-pl-badges");
+        const badge = (text, color) => badges.appendChild(el("span", `oc-pl-badge ${color}`, text));
+        if (!p.installed) badge("Not installed", "orange");
+        else if (p.no_repo) badge("No GitHub repo", "gray");
+        else if (p.remote_reachable === null || p.remote_reachable === undefined) badge("Not checked", "gray");
+        else if (!p.remote_reachable) badge("GitHub unavailable", "red");
+        else if (p.updates_available > 0) badge(p.git ? `${p.updates_available} update(s)` : `Update: ${p.remote_version}`, "orange");
+        else if (p.updates_available === null) badge("Installed", "green");
+        else badge("Up to date", "green");
+        if (p.local_ahead > 0) badge(`${p.local_ahead} local commit(s)`, "blue");
+        for (const sv of p.services || []) {
+            const label = { running: "Running", crashing: "Crashing", stopped: "Stopped", disabled: "Disabled" }[sv.state] || sv.state;
+            const b = badges.appendChild(el("span", `oc-pl-badge ${sv.state === "running" ? "green" : sv.state === "disabled" ? "gray" : "red"}`,
+                (p.services.length > 1 ? sv.name + ": " : "") + label));
+            if (sv.detail) b.title = sv.detail;
+        }
+        if (p.dirty) badge("Local changes", "red");
+        card.appendChild(badges);
+
+        card.appendChild(el("p", "", p.description || ""));
+        card.appendChild(el("small", "", [
+            p.author && `By ${p.author}`,
+            p.version && `v${p.version}`,
+            p.branch,
+            p.git && `Local ${(p.local_commit || "?").slice(0, 7)}`,
+            p.git && `GitHub ${(p.remote_commit || "?").slice(0, 7)}`,
+            p.installed && !p.git && p.kind === "plugin" && "not a git checkout"
+        ].filter(Boolean).join(" · ")));
+        const repo = (p.repository || "").replace(/\.git$/, "");
+        if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/.test(repo)) {
+            const link = el("a", "oc-project-link", repo);
+            link.href = repo;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            card.appendChild(link);
+        }
+        if (p.error && p.installed) card.appendChild(el("p", "oc-project-warning", `GitHub: ${p.error}`));
+        for (const sv of p.services || []) if (sv.state === "crashing" && sv.detail)
+            card.appendChild(el("p", "oc-project-warning", `${sv.name}: ${sv.detail}`));
+
+        const actions = el("div", "oc-pl-actions");
+        if (/^https?:\/\//i.test(p.open_link || "")) {
+            const open = el("a", "oc-pl-button primary", "Open");
+            open.href = p.open_link;
+            open.target = "_blank";
+            open.rel = "noopener noreferrer";
+            actions.appendChild(open);
+        }
+        const add = (label, cls, action) => {
+            const node = el("button", cls, label);
+            node.type = "button";
+            node.addEventListener("click", action);
+            node.disabled = sbcBusy;
+            actions.appendChild(node);
+        };
+        if (p.kind === "manager") {
+            if (p.official) {
+                // OpenCreator's own: opencreator-updater updates it
+            } else if (!p.installed) {
+                add("Install", "oc-pl-button primary", () => runSbc(`Install ${p.name}`,
+                    `Clone ${p.repository} into ~/oc-plugin-manager-for-SBC and run its install.sh (it uses sudo).`, "pm-install"));
+            } else {
+                if (p.updates_available > 0) add("Update", "oc-pl-button primary", () => runSbc(`Update ${p.name}`,
+                    "git pull, then install.sh again (it also downloads the latest oc_plugin.py).", "pm-update"));
+                add(p.git ? "Reinstall" : "Install from GitHub", "oc-pl-button", () => runSbc(`Reinstall ${p.name}`,
+                    "Run install.sh again: downloads the latest oc_plugin.py and refreshes the boot service. Installed plugins are kept.", "pm-update"));
+            }
+        } else if (p.installed && sbcData?.oc_plugin) {
+            if (p.updates_available > 0) add("Update", "oc-pl-button primary", () => runSbc(`Update ${p.name}`,
+                `oc-plugin update ${p.id}`, "update/" + encodeURIComponent(p.id)));
+            if (p.git && p.dirty)
+                add("Force Update", "oc-pl-button danger", () => runSbc(`Force update ${p.name}`,
+                    `Discards the local changes to the tracked files of ${p.id}, then oc-plugin update. Untracked files (settings, data) are kept.`,
+                    "force-update/" + encodeURIComponent(p.id)));
+            add("Remove", "oc-pl-button danger", async () => {
+                const action = await askRemove(p.name, p.id === "oc-tunneled-mode-monitor"
+                    ? "This is the Mode Monitor: its page and this list will stop working." : "");
+                if (action) runSbc(`Remove ${p.name}`, `oc-plugin remove ${p.id}` +
+                    (action === "remove" ? " (settings and data kept)" : ", with its settings and data"),
+                    `${action}/${encodeURIComponent(p.id)}`);
+            });
+        }
+        card.appendChild(actions);
+        return card;
+    }
+
+    async function loadSbc(check) {
+        if (sbcBusy) return;
+        sbcBusy = true;
+        sbcMessage = check ? "Checking repositories…" : "Loading…";
+        drawSbc();
+        try {
+            const response = await fetch(SBC_API + (check ? "?refresh=1" : ""), { cache: "no-store" });
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data.plugins)) throw new Error(data.error || `HTTP ${response.status}`);
+            sbcData = data;
+            sbcMessage = "";
+        } catch (error) {
+            sbcData = null;
+            sbcMessage = `The SBC does not answer: it is off, not connected, or without the Mode Monitor (${error.message}).`;
+        }
+        sbcBusy = false;
+        drawSbc();
+    }
+
+    // Everything on the SBC asks its login, updates too: they use sudo there.
+    async function runSbc(title, question, path, body = {}) {
+        if (jobOpen) return false;
+        const post = async login => {
+            const send = async force => (await fetch(`${SBC_API}/${path}${force ? "?force=1" : ""}`, {
+                method: "POST",
+                headers: { "X-OC-Update": "1", "Content-Type": "application/json" },
+                body: JSON.stringify({ ...body, ...login })
+            })).json();
+            const result = await send(false);
+            if (!result.need_force) return result;
+            return window.confirm("The print state cannot be read.\nAre you sure the printer is not printing?") ? send(true) : null;
+        };
+        try {
+            let error = "";
+            for (;;) {
+                const login = await askLogin(title, question, "Account of the SBC the Mode Monitor runs as (sudo). It is not stored.",
+                    sbcData?.user || "pi", error);
+                if (!login) return false;
+                const result = await post(login);
+                if (!result) return false;
+                if (result.success) {
+                    showJob(title, null, result.job);
+                    return true;
+                }
+                if (!/password|user /i.test(result.error || "")) throw new Error(result.error || "Failed");
+                error = result.error;
+            }
+        } catch (error) {
+            window.alert(error.message);
+            return false;
+        }
+    }
+
+    function drawSbc() {
+        const block = document.getElementById("oc-sbc-plugins");
+        if (!block) return;
+        block.replaceChildren(el("h3", "", "SBC Plugins"));
+
+        const bar = el("div", "oc-pl-bar");
+        for (const [label, check] of [["↻ Reload", false], ["Check for updates", true]]) {
+            const button = el("button", check ? "oc-pl-button primary" : "oc-pl-button", label);
+            button.type = "button";
+            button.disabled = sbcBusy || (check && !sbcData);
+            button.addEventListener("click", () => loadSbc(check));
+            bar.appendChild(button);
+        }
+        bar.appendChild(el("span", "oc-pl-message", sbcMessage));
+        block.appendChild(bar);
+        if (!sbcData) return;
+
+        const form = el("form", "oc-pl-install");
+        const url = el("input", "oc-modal-input");
+        url.type = "url";
+        url.id = "oc-sbc-url";
+        url.placeholder = "https://github.com/user/plugin";
+        url.required = true;
+        url.value = sbcDraft;
+        url.addEventListener("input", () => { sbcDraft = url.value; });
+        const go = el("button", "oc-pl-button primary", "Install from URL");
+        go.type = "submit";
+        go.disabled = sbcBusy || !sbcData.oc_plugin;
+        form.append(url, go);
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            const value = url.value.trim();
+            if (!/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]+$/.test(value)) {
+                window.alert("Use a git URL like https://github.com/user/plugin");
+                return;
+            }
+            runSbc("Install plugin on the SBC", `oc-plugin install ${value}`, "install-url", { url: value })
+                .then(started => { if (started) sbcDraft = ""; });
+        });
+        block.appendChild(form);
+
+        const tiles = el("div", "oc-pl-tiles");
+        for (const [key, label, test] of SBC_FILTERS) {
+            const tile = el("button", key === sbcFilter ? "oc-pl-tile active" : "oc-pl-tile");
+            tile.type = "button";
+            tile.append(el("strong", "", String(sbcData.plugins.filter(test).length)), el("small", "", label));
+            tile.addEventListener("click", () => { sbcFilter = key; drawSbc(); });
+            tiles.appendChild(tile);
+        }
+        block.appendChild(tiles);
+        const grid = el("div", "oc-pl-grid");
+        const test = SBC_FILTERS.find(item => item[0] === sbcFilter)[2];
+        sbcData.plugins.filter(test).forEach(p => grid.appendChild(sbcCard(p)));
+        block.appendChild(grid);
+    }
+
     function renderPlugins(parent) {
-        section(parent, "Community Projects").id = "oc-plugins";
+        section(parent, "SBC Plugins").id = "oc-sbc-plugins";
+        section(parent, "SOC Plugins").id = "oc-plugins";
+        drawSbc();
         drawPlugins();
+        if (!sbcData) loadSbc(false);
         if (!report) loadReport(false);
     }
 

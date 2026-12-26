@@ -3,6 +3,12 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <malloc.h>
+#ifndef __GLIBC__ /* musl gives the memory back by itself and has none of these */
+#define malloc_trim(n) ((void)0)
+#define M_ARENA_MAX 0
+#define M_TRIM_THRESHOLD 0
+#define mallopt(a, b) ((void)0)
+#endif
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdlib.h>
