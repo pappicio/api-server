@@ -546,12 +546,12 @@ machines, and installs the missing ones:
 For itself, this plugin also installs or checks:
 
 - macros `TUNNELED_MODE` in `my-printer.cfg` (created and included in `printer.cfg` if missing) and the Mainsail menu entry
-- at every update it also updates the Mode Monitor on the SBC over SSH, so it asks user, port and password
+- on the SBC, over SSH: updates the Mode Monitor, only if it is older than this API Server needs. To always have the latest, run `oc-plugin update` on the SBC
 
 - **At install** it asks if an SBC is connected. If yes, it asks IP address (suggested when `opencreatorsbc.local` answers), user `[pi]`,
   SSH port `[22]` and password. Without an SBC, only the Creator side is installed.
 - What is already there is never touched. The password goes to `ssh` only and is not stored.
-- **An update** asks for the other machine only if something is missing there, or for its own part described above.
+- **An update** asks for the other machine only if something is missing there or too old.
 - If the other machine is off or the password is wrong, this plugin is installed all the same.
 - During a print nothing of this is installed. To run the check later, from the plugin folder: `sh scripts/oc-peer.sh`
 - **Uninstalling** removes only this plugin, never the ones in the table.

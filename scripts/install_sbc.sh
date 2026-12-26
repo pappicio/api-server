@@ -1,6 +1,6 @@
 #!/opt/bin/sh
-# If an SBC (external Klipper host) answers, set it up over SSH (sbc-bootstrap.sh): the only sure way to
-# know whether the oc-tunneled-mode-monitor plugin is there is its folder on the SBC. Never fatal.
+# If an SBC (external Klipper host) answers and something is missing or too old there, set it up over SSH
+# (sbc-bootstrap.sh). The Mode Monitor of the SBC says what is installed: no answer, SSH. Never fatal.
 PLUGIN_DIR="${OC_PLUGIN_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}"
 PYTHON="/usr/data/python-hf/bin/python3"
 H="$PLUGIN_DIR/scripts/sbc_install.py"
@@ -11,6 +11,11 @@ SBC_IP="$("$PYTHON" -I "$H" detect 2>/dev/null)" || {
 }
 
 echo "[API Server] SBC found: $SBC_IP - checking the Mode Monitor plugin there."
+
+if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
+    echo "[API Server] SBC: everything is there and up to date, no SSH needed."
+    exit 0
+fi
 
 command -v ssh >/dev/null 2>&1 || { echo "[API Server] WARNING: ssh client missing, SBC not configured."; exit 1; }
 [ -r /dev/tty ] || { echo "[API Server] WARNING: no terminal for SSH password, SBC not configured. Run: sh $0"; exit 1; }

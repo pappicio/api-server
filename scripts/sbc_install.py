@@ -3,6 +3,7 @@
 
   name     print the SBC host name (api-server.json remote_host or default)
   detect   print the SBC IPv4 if its Moonraker answers, else exit 1
+  current  exit 0 if the plugins of that SBC (IP) are there and new enough, so that no SSH is needed
 """
 import ipaddress
 import json
@@ -14,6 +15,8 @@ import urllib.request
 API_CONFIG = "/usr/data/opencreator/api-server.json"
 AVAHI_RESOLVER = "/opt/bin/avahi-resolve-host-name"
 DEFAULT_HOST = "opencreatorsbc.local"
+# Oldest versions this API Server works with. Raise them when it needs something newer on the SBC.
+SBC_NEEDS = {"oc-plugin-manager-for-SBC": None, "oc-tunneled-mdns": None, "oc-tunneled-mode-monitor": (2, 7, 3)}
 
 
 def sbc_host():
@@ -57,6 +60,19 @@ def detect():
     return str(address)
 
 
+def current(ip):
+    """The Mode Monitor lists the plugins installed on the SBC, with their versions."""
+    try:
+        with urllib.request.urlopen("http://%s:8765/api/sbc-plugins" % ip, timeout=8) as r:
+            there = {p.get("id"): p for p in json.load(r)["plugins"] if p.get("installed", True)}
+        for pid, oldest in SBC_NEEDS.items():
+            if pid not in there:
+                return False
+            if oldest and tuple(int(x) for x in there[pid]["version"].split(".")) < oldest:
+                return False
+        return True
+    except Exception:
+        return False
 
 
 if __name__ == "__main__":
@@ -68,5 +84,7 @@ if __name__ == "__main__":
         if not ip:
             raise SystemExit(1)
         print(ip)
+    elif cmd == "current" and len(sys.argv) > 2:
+        raise SystemExit(0 if current(sys.argv[2]) else 1)
     else:
-        raise SystemExit("usage: sbc_install.py name|detect")
+        raise SystemExit("usage: sbc_install.py name|detect|current IP")
