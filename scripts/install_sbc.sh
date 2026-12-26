@@ -17,6 +17,21 @@ if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
     exit 0
 fi
 
+# Linked with OpenCreator's own link (oc-plugin link): an old Mode Monitor is updated through it, without SSH
+OCP=/usr/data/opencreator/plugin-manager/oc-plugin
+if sh "$OCP" --on sbc list 2>/dev/null | grep -q "^oc-tunneled-mode-monitor "; then
+    echo "[API Server] Updating the Mode Monitor through the link with the SBC..."
+    sh "$OCP" --on sbc update oc-tunneled-mode-monitor || true
+    for _ in 1 2 3 4 5 6 7 8; do            # it is starting again
+        sleep 2
+        if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
+            echo "[API Server] SBC: up to date, no SSH needed."
+            exit 0
+        fi
+    done
+    echo "[API Server] Not enough: going on with SSH."
+fi
+
 command -v ssh >/dev/null 2>&1 || { echo "[API Server] WARNING: ssh client missing, SBC not configured."; exit 1; }
 [ -r /dev/tty ] || { echo "[API Server] WARNING: no terminal for SSH password, SBC not configured. Run: sh $0"; exit 1; }
 
@@ -30,5 +45,10 @@ case "$U" in ''|*[!A-Za-z0-9._-]*) echo "[API Server] WARNING: invalid user."; e
 B64="$("$PYTHON" -I -c 'import base64,sys;print(base64.b64encode(open(sys.argv[1],"rb").read()).decode())' "$PLUGIN_DIR/scripts/sbc-bootstrap.sh")"
 CH="${OC_CREATOR_HOST:-}"
 case "$CH" in *[!A-Za-z0-9.-]*) CH="";; esac
-ssh -tt -p "$P" "$U@$SBC_IP" "echo $B64 | base64 -d > /tmp/oc-sbc-bootstrap.sh && sh /tmp/oc-sbc-bootstrap.sh $CH; rc=\$?; rm -f /tmp/oc-sbc-bootstrap.sh; exit \$rc" ||
+SSH_KEEP=""; CTL="/tmp/.oc-ssh-$(id -u)"        # the connection that oc-peer.sh left open, if any
+if ssh -V 2>&1 | grep -q OpenSSH && [ -d "$CTL" ] && [ ! -L "$CTL" ] && [ -O "$CTL" ]; then
+    SSH_KEEP="-o ControlMaster=auto -o ControlPersist=180 -o ControlPath=$CTL/%C"
+fi
+# shellcheck disable=SC2086
+ssh $SSH_KEEP -tt -p "$P" -l "$U" "$SBC_IP" "echo $B64 | base64 -d > /tmp/oc-sbc-bootstrap.sh && sh /tmp/oc-sbc-bootstrap.sh $CH; rc=\$?; rm -f /tmp/oc-sbc-bootstrap.sh; exit \$rc" ||
     { echo "[API Server] WARNING: SBC setup failed."; exit 1; }

@@ -2,7 +2,7 @@
 #!/opt/bin/sh
 set -eu
 
-OC_PEER_OUT="$(mktemp 2>/dev/null || echo "/tmp/oc-peer.$$")"; export OC_PEER_OUT    # its answers, for the SBC step below
+OC_PEER_OUT="$(mktemp 2>/dev/null || echo "/tmp/oc-peer.$$")"; OC_PEER_KEEP=1; export OC_PEER_OUT OC_PEER_KEEP    # its answers, for the SBC steps below
 # Other side (SoC / SBC), mDNS, API Server and Mode Monitor: asks, and installs only what is missing. Never fatal.
 sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/oc-peer.sh" soc "${1:-}" || true
 
@@ -402,6 +402,8 @@ if [ "${OC_NO_PEER:-}" != 1 ] && ! grep -Eq '^(PEER=no|SSH=1)' "$OC_PEER_OUT" 2>
         sh "$PLUGIN_DIR/scripts/install_sbc.sh" ||
         echo "[API Server] WARNING: SBC not configured (SoC install is complete)."
 fi
+# OpenCreator's link between the printer and the SBC (oc-plugin link): asks once, tunneled mode only. Never fatal.
+sh "$PLUGIN_DIR/scripts/oc-link.sh" || true
 rm -f "$OC_PEER_OUT"
 
 # Restart API Server after installation or update.
