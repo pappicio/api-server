@@ -2,6 +2,9 @@
 
 OpenCreator API Server is a modular API and dashboard component for the FlashForge Creator 5 running OpenCreator.
 
+> **Disclaimer:** use this plugin at your own risk. The author takes no responsibility for any damage to the printer,
+> to prints, to property or to people caused by using it.
+
 It provides local printer APIs, a web dashboard, configuration and calibration access, screen management, and SoC / Tunneled mode switching.
 
 It can operate independently on the Creator 5. A remote Linux host is optional and is only required for features that depend on remote monitoring and synchronization.
