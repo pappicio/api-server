@@ -20,6 +20,13 @@ if [ ! -f "$PLUGINS_DIR/opencreator-mdns/opencreator-plugin.json" ]; then
     fi
 fi
 
+# oc-wireguard before 0.6.4 wrote the IP in its own manifest: git saw a local change, and "oc-plugin update" stopped
+# there, before the plugins that follow. This plugin is updated first: put that file back.
+WG="$PLUGINS_DIR/oc-wireguard"
+if [ -d "$WG/.git" ] && ! git -C "$WG" diff --quiet -- opencreator-plugin.json 2>/dev/null; then
+    git -C "$WG" checkout -q -- opencreator-plugin.json 2>/dev/null && echo "[API Server] oc-wireguard: update unblocked." || true
+fi
+
 PLUGIN_DIR="${OC_PLUGIN_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
 SCRIPTS_DIR="/usr/data/opencreator/scripts"
 CONFIG="/usr/data/opencreator/api-server.json"
