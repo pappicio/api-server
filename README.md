@@ -204,6 +204,8 @@ The dashboard runs the official `oc-plugin` for you; it does not replace it:
 - **Remove**: `oc-plugin remove <id> --keep-data`; with the box ticked its saved settings and data are deleted too.
 - **Open**: the plugin's web page (its `open_link`).
 
+The buttons at the top of the page open the same links. The darker ones are the plugins installed on the SBC, read through its Mode Monitor: they are there only while the SBC answers.
+
 **Install** and **Remove** ask user and password of an SSH account of the Creator: `opencreator` is suggested, any other administrator account (uid 0) can be typed. They are checked on the Creator, never stored; after 5 wrong tries wait one minute. The connection is plain HTTP, like the rest of the page: use it on your own network.
 
 The job runs in a terminal on the Creator and its output is shown live, so an `install.sh` can ask questions (SSH host, user, password...): type the answer and press Enter; *hide (password)* turns on by itself when a password is asked, and the terminal does not echo it. **Ctrl+C** stops the job. One job runs at a time, never while a print is running or paused nor while Klipper is busy (calibration, homing, any macro), because it can restart Klipper or Moonraker, and it keeps running if the API Server is restarted by its own update. Requests need the `X-OC-Update: 1` header, so a page on another site cannot start a job.

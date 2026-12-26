@@ -125,22 +125,38 @@
 
 
 
-    function renderPluginLinks(parent, plugins) {
-        const links = (plugins || []).filter(
-            item => /^https?:\/\//i.test(item.open_link || "")
-        );
-        if (!links.length) return;
+    // Web pages of the plugins: the ones of this machine first, then, darker, the ones on the SBC.
+    let ownLinks = [];
 
+    function renderPluginLinks(parent, plugins) {
+        ownLinks = plugins || [];
         // Not a <section>: the page layout counts sections by position.
         const bar = el("nav", "oc-plugin-links");
-        for (const item of links) {
-            const button = el("a", "oc-plugin-link", item.name || item.id);
-            button.href = item.open_link;
+        bar.id = "oc-plugin-links";
+        parent.appendChild(bar);
+        drawPluginLinks();
+    }
+
+    function drawPluginLinks() {
+        const bar = document.getElementById("oc-plugin-links");
+        if (!bar) return;
+        const seen = new Set();
+        const buttons = [];
+        const add = (item, sbc) => {
+            const link = item.open_link || "";
+            if (!/^https?:\/\//i.test(link) || seen.has(link)) return;
+            seen.add(link);
+            const button = el("a", sbc ? "oc-plugin-link oc-plugin-link-sbc" : "oc-plugin-link", item.name || item.id);
+            button.href = link;
             button.target = "_blank";
             button.rel = "noopener noreferrer";
-            bar.appendChild(button);
-        }
-        parent.appendChild(bar);
+            if (sbc) button.title = "On the SBC";
+            buttons.push(button);
+        };
+        ownLinks.forEach(item => add(item, false));
+        (sbcData?.plugins || []).filter(item => item.installed !== false).forEach(item => add(item, true));
+        bar.replaceChildren(...buttons);
+        bar.style.display = buttons.length ? "" : "none";
     }
 
     const FILTERS = [
@@ -685,6 +701,7 @@
         }
         sbcBusy = false;
         drawSbc();
+        drawPluginLinks();
     }
 
     // Everything on the SBC asks its login, updates too: they use sudo there.
