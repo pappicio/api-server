@@ -27,8 +27,8 @@ if os.path.isfile(macros_path):
 
     updated = content
     patterns = [
-        r"(?ms)^\[gcode_shell_command oc_tunneled_mode\][ \t]*\n.*?(?=^\[|\Z)",
-        r"(?ms)^\[gcode_macro TUNNELED_MODE\][ \t]*\n.*?(?=^\[|\Z)",
+        r"(?ms)^\[gcode_shell_command oc_tunneled_mode\][ \t]*\n.*?(?=^[\[#;]|\Z)",
+        r"(?ms)^\[gcode_macro TUNNELED_MODE\][ \t]*\n.*?(?=^[\[#;]|\Z)",
         r"(?ms)\n?# BEGIN api-server\n.*?^# END api-server\n?",
     ]
 

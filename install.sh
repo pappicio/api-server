@@ -303,7 +303,7 @@ gcode:
 
 updated_macros = macros
 for section, content in sections:
-    pattern = r"(?ms)^\[" + re.escape(section) + r"\][ \t]*\n.*?(?=^\[|\Z)"
+    pattern = r"(?ms)^\[" + re.escape(section) + r"\][ \t]*\n.*?(?=^[\[#;]|\Z)"    # an unindented comment belongs to what follows
     match = re.search(pattern, updated_macros)
     if match:
         replacement = content.rstrip() + "\n\n"
