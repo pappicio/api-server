@@ -1,8 +1,12 @@
 {
   "id": "api-server",
   "name": "API Server",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "Native C API Server for Creator 5. The Mode Monitor remains a separate Python component on the SBC.",
+  "requires": {
+    "models": ["Creator5", "Creator5Pro"],
+    "modes": ["soc", "sbc"]
+  },
   "startup": [
     {
       "name": "api-server",
@@ -13,6 +17,10 @@
   "restart": [
     "klipper"
   ],
+  "klippy_extras": [
+    "klippy/oc_sbc_notifier.py"
+  ],
+  "klipper_config": "config/oc_sbc_notifier.cfg",
   "scripts": {
     "install": "install.sh",
     "update": "update.sh",

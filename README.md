@@ -502,6 +502,13 @@ Then, if an SBC answers on Moonraker, the installer checks it:
 If no SBC answers, only the SoC part is installed. To redo only the SBC step: `sh scripts/install_sbc.sh` in the plugin folder. Uninstalling this plugin does not touch the SBC; remove the plugins there with `oc-plugin remove`.
 
 
+## Notifier on the SBC (1.24.0)
+
+With [oc-tunneled-notifier](https://github.com/pappicio/oc-tunneled-notifier) on the SBC, the Klipper module
+`klippy/oc_sbc_notifier.py` tells it, in SoC mode, which macros are run on the printer (only the ones chosen in its page), and
+passes on the notifications of the plugins that call `127.0.0.1:8888`. It also includes `notifier/notifier.cfg`, the custom
+macros that the notifier copies here. Without that notifier, or with `opencreator_notifier` on the printer, it does nothing.
+
 ## Safe mode switching (native C backend)
 
 The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
