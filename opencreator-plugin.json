@@ -3,6 +3,7 @@
   "name": "API Server",
   "version": "1.24.0",
   "description": "Native C API Server for Creator 5. The Mode Monitor remains a separate Python component on the SBC.",
+  "install_on": "printer",
   "requires": {
     "models": ["Creator5", "Creator5Pro"],
     "modes": ["soc", "sbc"]
