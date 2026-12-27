@@ -567,3 +567,8 @@ body {
 .oc-pl-card.oc-pl-key { border-color: #3487e8; box-shadow: 0 0 0 1px #3487e8 inset; }
 .oc-pl-card.oc-pl-key h4 { font-weight: 800; }
 #oc-sbc-plugins .oc-pl-install { margin-bottom: 14px; }
+
+/* SBC Plugins and SOC Plugins: bigger, each machine with its own colour, the same on both dashboards */
+#oc-sbc-plugins > h3, #oc-plugins > h3 { font-size: 17px; }
+#oc-sbc-plugins > h3 { color: #4ade80; border-bottom-color: #4ade8055; }
+#oc-plugins > h3 { color: #fbbf24; border-bottom-color: #fbbf2455; }
