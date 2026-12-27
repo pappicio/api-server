@@ -74,6 +74,6 @@ for d in /usr/data/mainsail /usr/data/fluidd; do
     [ -f "$d/index.html" ] && sed -i 's#<!-- opencreator-inject --><script src="opencreator-inject.js" defer></script>##' "$d/index.html"
     rm -f "$d/opencreator-inject.js"
 done
-rm -f /usr/data/opencreator/bridge/cmd/ocpm-lines
+for n in ocpm-lines oc-wled-macros oc-notifier-macros; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
 echo "[API Server] Uninstallation completed."
 echo "[API Server] Configuration preserved: /usr/data/opencreator/api-server.json"

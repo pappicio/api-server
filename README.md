@@ -529,8 +529,13 @@ Comandi in `/usr/data/opencreator/bridge/cmd/<nome>` (script eseguibile, non scr
 - `POST /api/cmd/<nome>` body -> stdin, header `X-OC-Timeout` (1..120 s, default 30) -> `{"success","rc","timeout","stdout","stderr"}`
 - `GET /api/cmd` -> elenco comandi
 
-Installato da questo plugin: `ocpm-lines` (1.24.5), usato da `oc-tunneled-power-manager` per scrivere le righe dei suoi trigger nelle
-macro della Creator in tunneled, quando il suo Moonraker e' spento. Scrive solo quelle righe, e in SoC rifiuta.
+Installati da questo plugin, per scrivere nei config della Creator in tunneled, quando il suo Moonraker e' spento (in SoC rifiutano):
+
+| Comando | Usato da | Cosa puo' scrivere |
+|---|---|---|
+| `ocpm-lines` (1.24.5) | `oc-tunneled-power-manager` | le righe dei suoi trigger, dentro le macro |
+| `oc-notifier-macros` (1.24.6) | `oc-tunneled-notifier` | `notifier/notifier.cfg`, solo sezioni `gcode_macro` |
+| `oc-wled-macros` (1.24.6) | `oc-tunneled-wled` | le sue macro WLED e la luce della stampante, in `my-printer.cfg` |
 
 Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
 `POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.
