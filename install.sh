@@ -406,5 +406,14 @@ fi
 sh "$PLUGIN_DIR/scripts/oc-link.sh" || true
 rm -f "$OC_PEER_OUT"
 
+# Commands of the bridge that come with this plugin: copies, because the bridge refuses links.
+BRIDGE_CMD="/usr/data/opencreator/bridge/cmd"
+mkdir -p "$BRIDGE_CMD"
+for f in "$PLUGIN_DIR"/bridge/*; do
+    n="$(basename "$f")"
+    cp "$f" "$BRIDGE_CMD/.$n.new" && chmod 755 "$BRIDGE_CMD/.$n.new" && mv -f "$BRIDGE_CMD/.$n.new" "$BRIDGE_CMD/$n" ||
+        echo "[API Server] WARNING: bridge command $n not installed."
+done
+
 # Restart API Server after installation or update.
 sh "$PLUGIN_DIR/restart.sh"

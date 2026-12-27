@@ -1,0 +1,104 @@
+#!/usr/data/python-hf/bin/python3 -I
+"""Command of the bridge (POST /api/cmd/ocpm-lines): puts the trigger lines of the Power Manager of the SBC in the macros of the
+printer while it is in tunneled mode, when its Moonraker is off and cannot be asked to. install.sh copies it to bridge/cmd/.
+
+stdin: {"items": [["MACRO", "device_id:ON", "start"], ...]}: all the lines there must be; the ones not listed are removed.
+stdout: {"changed": 1, "missing": ["MACRO"]}. It writes nothing else than {action_respond_info("OCPM:device_id:ON|OFF")},
+which only prints a note. In SoC mode it refuses (exit 3): the Power Manager goes through Moonraker then.
+The rules are the same as in oc-tunneled-power-manager/app/power_manager.py (insert_markers, SKIP_CFG)."""
+import json
+import os
+import re
+import sys
+
+ROOT = os.environ.get("OC_API_BASE_DIR") or "/usr/data/opencreator"
+CONFIG = os.path.join(ROOT, "klipper", "config")
+TUNNELED = os.path.join(ROOT, "tunneled", "tunneled.sh")
+MARK_RE = re.compile(r'^[ \t]*\{action_respond_info\("OCPM:[A-Za-z0-9_-]{1,64}:(?:ON|OFF)"\)\}[ \t]*\r?\n?', re.M)
+SKIP_DIR = re.compile(r"^(plugins|.*backup.*|\..*)$", re.I)
+
+
+def fail(code, text):
+    print(text, file=sys.stderr)
+    sys.exit(code)
+
+
+def insert(text, macro, items):
+    eol = "\r" if "\r\n" in text else ""
+    lines = text.split("\n")
+    head = re.compile(r"\[gcode_macro\s+" + re.escape(macro) + r"\]\s*(?:[#;].*)?", re.I)
+    start = next((i for i, l in enumerate(lines) if l[:1] == "[" and head.fullmatch(l.strip())), None)
+    if start is None:
+        return text, False
+    end = next((j for j in range(start + 1, len(lines)) if lines[j][:1] == "["), len(lines))
+    g = next((j for j in range(start + 1, end) if re.match(r"^gcode\s*:", lines[j])), None)
+    if g is None:
+        fail(1, "Macro %s has no gcode: block" % macro)
+    if lines[g].split(":", 1)[1].strip():
+        fail(1, 'Macro %s has G-code on the "gcode:" line itself: move it to the following lines' % macro)
+    last, indent = g, None
+    for j in range(g + 1, end):
+        l = lines[j]
+        if not l.strip():
+            continue
+        if l[:1] in (" ", "\t"):
+            last = j
+            indent = indent or re.match(r"[ \t]*", l).group(0)
+        elif not l.startswith(("#", ";")):
+            break
+    at = lambda where: ['%s{action_respond_info("OCPM:%s")}%s' % (indent or "    ", tag, eol) for tag, p in sorted(items) if p == where]
+    return "\n".join(lines[:g + 1] + at("start") + lines[g + 1:last + 1] + at("end") + lines[last + 1:]), True
+
+
+def write(path, text, like):
+    tmp = path + ".ocpm.new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(text.encode("utf-8"))
+        os.fchown(f.fileno(), like.st_uid, like.st_gid)
+        os.fchmod(f.fileno(), like.st_mode & 0o777)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def main():
+    try:
+        wanted = {}
+        for macro, tag, where in json.loads(sys.stdin.read(65536))["items"]:
+            if not (re.fullmatch(r"[A-Za-z0-9_]{1,64}", macro) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}:(ON|OFF)", tag) and where in ("start", "end")):
+                raise ValueError
+            wanted.setdefault(macro.lower(), (macro, set()))[1].add((tag, where))
+    except (ValueError, KeyError, TypeError):
+        fail(2, "bad request")
+    if not os.access(TUNNELED, os.X_OK):
+        fail(3, "the printer is in SoC mode")
+    changed, found = [], set()
+    for folder, dirs, files in os.walk(CONFIG):         # links are not followed: they are files of the plugins
+        dirs[:] = sorted(d for d in dirs if not SKIP_DIR.match(d))
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            if not name.endswith(".cfg") or ".ocpm" in name or os.path.islink(path) or os.path.getsize(path) >= 600000:
+                continue
+            with open(path, "rb") as f:
+                raw = f.read()
+            try:
+                old = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            new = MARK_RE.sub("", old)
+            for key, (macro, items) in wanted.items():
+                new, hit = insert(new, macro, items)
+                if hit:
+                    found.add(key)
+            if new != old:
+                changed.append((path, old, new))
+    for path, old, new in changed:                      # only now: a macro that cannot be used changes nothing
+        like = os.stat(path)
+        if not os.path.exists(path + ".ocpm.bak"):
+            write(path + ".ocpm.bak", old, like)
+        write(path, new, like)
+    print(json.dumps({"changed": len(changed), "missing": [m for k, (m, _) in wanted.items() if k not in found]}))
+
+
+main()
