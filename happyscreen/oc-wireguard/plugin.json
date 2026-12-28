@@ -1,0 +1,6 @@
+{
+  "name": "WireGuard",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "OC WireGuard: the users of the VPN, who is connected, each one on and off"
+}

@@ -1,10 +1,11 @@
 -- A page that a plugin of OpenCreator fills by itself: the same file in every page that uses it. The plugin signs up to
 -- Moonraker as an agent and this asks it there: nothing goes through Klipper. What it answers:
 --   buttons: {rev, items = {{id, kind, text, colour, confirm, ...}}, ...and all of state}
---   state:   {rev, line = {text, colour}, values = {id = value}, hidden = {ids}}
+--   state:   {rev, line = {text, colour}, values = {id = value}, hidden = {ids}, status = {id = {text, colour}}}
 -- Kinds, and their value: button (another text), switch (true or false), bar and slider (a number; min, max, format), text (the
 -- text), graph (series = {{name, colour, format, and object, field, scale for a value of Klipper}}, min, max, span in seconds;
 -- its value, if it is not Klipper's: one number for each series, false for none).
+-- A switch made with "status" has next to it its text in "status" of the state.
 -- "confirm" is a text: the button, or the switch when it goes off, then takes two taps.
 local CONFIRM = 5  -- s, between the two
 
@@ -62,14 +63,19 @@ return function(plugin)
 
   local function place(items)
     for _, row in pairs(rows) do
-      row.widget:remove()
+      local all = row.box or row.widget
+      all:remove()
     end
     rows, first, grown = {}, nil, true
     for _, item in ipairs(items) do
       local row = {id = item.id, kind = item.kind, text = item.text, confirm = item.confirm}
       if item.kind == "switch" then
         row.value = false
-        row.widget = page:switch {text = item.text, value = false, on_change = function(_, on) tapped(row, on) end}
+        row.box = item.status and page:row() or nil
+        row.widget = (row.box or page):switch {text = item.text, value = false, on_change = function(_, on) tapped(row, on) end}
+        if row.box then
+          row.about, row.said = row.box:text {text = "", colour = "dim"}, {}
+        end
       elseif item.kind == "bar" then
         row.value = 0
         row.widget = page:bar {text = item.text, value = 0, min = item.min, max = item.max, format = item.format or "%.0f%%",
@@ -97,9 +103,15 @@ return function(plugin)
       if first ~= row then
         show(row, (state.values or {})[id])
       end
+      local now = row.about and (state.status or {})[id]
+      if now and (row.said.text ~= now.text or row.said.colour ~= now.colour) then
+        row.said = now
+        row.about:set {text = now.text, colour = now.colour}
+      end
       if (row.hidden or false) ~= (hidden[id] or false) then
         row.hidden = hidden[id] or false
-        row.widget:set("hidden", row.hidden)
+        local all = row.box or row.widget
+        all:set("hidden", row.hidden)
         grown = grown or not row.hidden
       end
     end
