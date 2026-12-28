@@ -60,6 +60,19 @@ echo "[API Server] Installing native C plugin..."
 # Klipper sections for the plugins of the SBC, in klipper/config/api-server/ (config/api-server.cfg loads that folder)
 sh "$PLUGIN_DIR/scripts/klipper-sections.sh" install || echo "[API Server] WARNING: Klipper sections not written."
 
+# What the versions before have left: the Klipper config in this folder, and the small plugin that showed the fan of the SBC
+rm -rf "$PLUGIN_DIR/config/plugins"
+rm -f "$PLUGIN_DIR/config/oc_sbc_notifier.cfg"
+OLD_SENSOR="$PLUGINS_DIR/oc-opi-fan-sensor"
+if [ -f "$OLD_SENSOR/opencreator-plugin.json" ]; then
+    OCP=$(command -v oc-plugin 2>/dev/null || echo /usr/data/opencreator/plugin-manager/oc-plugin)
+    if sh "$OCP" remove oc-opi-fan-sensor --no-restart >/dev/null 2>&1 </dev/null; then
+        echo "[API Server] oc-opi-fan-sensor removed: the API Server does its work now."
+    else
+        echo "[API Server] WARNING: oc-opi-fan-sensor not removed. By hand: oc-plugin remove oc-opi-fan-sensor"
+    fi
+fi
+
 # Remove the previous Script Runner-managed copy.
 if [ -f "$SCRIPTS_DIR/api_server.py" ]; then
     rm -f "$SCRIPTS_DIR/api_server.py"
