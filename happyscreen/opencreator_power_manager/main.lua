@@ -28,7 +28,8 @@ local function draw(devices)
     local row = rows[device.id]
     if row then
       row.busy = device.busy
-      if not device.busy and first ~= device.id then
+      -- one that does not say how it is stays as it was tapped
+      if not device.busy and first ~= device.id and device.state ~= "unknown" then
         show(row, device.state == "on")
       end
       if device.busy then
