@@ -5,17 +5,26 @@ later) of the plugins, on the SBC and on the printer. install.sh copies it to br
 stdin: {"install": "oc-wled"} or {"remove": "oc-wled"}, from the plugin on the SBC: refused if the printer has its own.
 "--own install oc-wled", "--own remove oc-wled": from the plugin on the printer.
 "--refresh": the pages already there are brought up to date. "--remove-all": all of them away.
-Only the pages that come with the API Server, in its folder happyscreen/, can be written: never another text."""
+Only the pages that come with the API Server, in its folder happyscreen/, can be written: never another text.
+
+stdin: {"pages": 0, "have": "<id>"}, from the app for Android: every plugin that HappyScreen has here, also of others, to
+show the same ones. Nothing is written. The answer is a line of json: {"id", "size", "data"}, where data is a piece of the
+base64 of a zlib of {"<plugin>": {"<file>": "<base64>"}}, from the character asked for; {"id", "same": true} if it has it."""
+import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import zlib
 
 ROOT = os.environ.get("OC_API_BASE_DIR") or "/usr/data/opencreator"
 SCREEN = os.environ.get("OC_HAPPYSCREEN_DIR") or "/usr/data/happyscreen"
 PAGES = os.path.join(ROOT, "plugins", "api-server", "happyscreen")
 MARK = ".oc-api-server"        # in a folder that this command wrote: no other one is ever touched
+PIECE = 12000                  # characters: the bridge passes 16 KB at the most
+PLUGIN_MAX = 512 * 1024        # a plugin with more than this in its folder is not for a phone
 
 
 def known():
@@ -78,6 +87,31 @@ def remove(name, own=False):
     print("Touchscreen page %s: removed." % name)
 
 
+def pages(at, have):
+    folder, found = os.path.join(SCREEN, "plugins"), {}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        place, got, size = os.path.join(folder, name), {}, 0
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", name) or not os.path.isfile(os.path.join(place, "plugin.json")):
+            continue
+        for one in sorted(os.listdir(place)):
+            path = os.path.join(place, one)
+            if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", one) and os.path.isfile(path):
+                size += os.path.getsize(path)
+                if size > PLUGIN_MAX:
+                    break
+                with open(path, "rb") as f:
+                    got[one] = base64.b64encode(f.read()).decode()
+        if size <= PLUGIN_MAX:
+            found[name] = got
+    plain = json.dumps(found, sort_keys=True).encode()
+    what = hashlib.sha256(plain).hexdigest()[:16]
+    if have == what:
+        print(json.dumps({"id": what, "same": True}))
+        return
+    data = base64.b64encode(zlib.compress(plain)).decode()
+    print(json.dumps({"id": what, "size": len(data), "data": data[at:at + PIECE]}))
+
+
 def main():
     if sys.argv[1:] in (["--refresh"], ["--remove-all"]):
         folder = os.path.join(SCREEN, "plugins")
@@ -92,6 +126,11 @@ def main():
         return
     try:
         asked = json.loads(sys.stdin.read(4096))
+        if "pages" in asked:
+            if type(asked["pages"]) is not int or asked["pages"] < 0:
+                raise ValueError
+            pages(asked["pages"], asked.get("have"))
+            return
         (what, name), = asked.items()
         if what not in ("install", "remove") or name not in known():
             raise ValueError
