@@ -264,6 +264,17 @@ The following endpoints remain available for compatibility:
 - `/on`
 - `/off`
 
+## On the touchscreen (1.27.0)
+
+With [HappyScreen](https://opencreatorcfw.github.io/happyscreen/) 0.8.0 or newer the touchscreen can have a **Creator + SBC** page. Turn
+on **Add to HappyScreen** in the section HappyScreen of the Dashboard and tick what you want there; it is saved at once. It is off
+until you want it. On the screen: **Settings**, **HappyPlugins**, or hold a widget on the home screen and add **Creator + SBC**.
+
+- CPU, RAM, temperature, IP and uptime of the two machines, with a graph of their CPU. They are read only while the page is open.
+- Switch between SoC and tunneled mode, restart of the SBC and of the Creator: each takes two taps, and is refused during a print or
+  while a plugin is being installed. It never goes to tunneled mode while the SBC is off.
+- There is no login on the touchscreen: who can touch it, or use the Moonraker of the printer, can use what you ticked.
+
 ## Data synchronization
 
 The API Server coordinates synchronization between the Creator 5 and the remote Mode Monitor.
@@ -536,7 +547,7 @@ Installati da questo plugin, per scrivere nei config della Creator in tunneled, 
 | `ocpm-lines` (1.24.5) | `oc-tunneled-power-manager` | le righe dei suoi trigger, dentro le macro |
 | `oc-notifier-macros` (1.24.6) | `oc-tunneled-notifier` | `notifier/notifier.cfg`, solo sezioni `gcode_macro` |
 | `oc-wled-macros` (1.24.6) | `oc-tunneled-wled` | le sue macro WLED e la luce della stampante, in `my-printer.cfg` |
-| `oc-happyscreen` (1.24.7) | `oc-tunneled-wled`, `oc-wled`, `oc-tunneled-power-manager`, `opencreator_power_manager`, `oc-tunneled-spaghetti`, `oc-spaghetti`, `oc-tunneled-notifier`, `opencreator_notifier`, `oc-midi` | la loro pagina per lo schermo (HappyPlugin di HappyScreen 0.8.0+), in `/usr/data/happyscreen/plugins`: solo quelle nella cartella `happyscreen/` di questo plugin. Dalla 1.24.13 l'app Android le legge da qui (`{"pages": 0}`, sola lettura) |
+| `oc-happyscreen` (1.24.7) | `oc-tunneled-wled`, `oc-wled`, `oc-tunneled-power-manager`, `opencreator_power_manager`, `oc-tunneled-spaghetti`, `oc-spaghetti`, `oc-tunneled-notifier`, `opencreator_notifier`, `oc-midi`, `oc-tunneled-opi-pwm-fan` | la loro pagina per lo schermo (HappyPlugin di HappyScreen 0.8.0+), in `/usr/data/happyscreen/plugins`: solo quelle nella cartella `happyscreen/` di questo plugin. Dalla 1.24.13 l'app Android le legge da qui (`{"pages": 0}`, sola lettura) |
 
 Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
 `POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.

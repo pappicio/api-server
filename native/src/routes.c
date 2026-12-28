@@ -119,6 +119,12 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (oc_commands_run(body?body+4:"",&data,&len,&status)!=0 || !data) { json_error(fd,500,"Internal Server Error","Command failed"); return; }
             send_response(fd,status,status==409?"Conflict":status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
         }
+        if (!strcmp(path,"/api/happyscreen")) {
+            char guard[8], *data; int status=200; const char *body=strstr(request,"\r\n\r\n");
+            if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+            data=oc_machine_choice(body?body+4:"",&status);
+            send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+        }
         if (!strcmp(path,"/api/oc-setup")) {
             const char *body=strstr(request,"\r\n\r\n"); char *data=NULL; size_t len=0;
             if (oc_setup_request(body?body+4:"",&data,&len)!=0 || !data) { json_error(fd,500,"Internal Server Error","oc_setup.py failed"); return; }
@@ -181,6 +187,10 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/")) { serve_asset(fd,"index.html","text/html; charset=utf-8"); return; }
     if (!strcmp(path,"/dashboard.js")) { serve_asset(fd,"dashboard.js","application/javascript; charset=utf-8"); return; }
     if (!strcmp(path,"/dashboard.css")) { serve_asset(fd,"dashboard.css","text/css; charset=utf-8"); return; }
+    if (!strcmp(path,"/api/happyscreen")) {
+        int status=200; char *data=oc_machine_choice(NULL,&status);
+        send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+    }
     if (!strcmp(path,"/api/plugin-job")) {
         char *data=NULL; size_t len=0;
         if (oc_plugin_job_status(&data,&len) != 0) { json_error(fd,500,"Internal Server Error","Unable to read the plugin job"); return; }

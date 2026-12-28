@@ -50,4 +50,7 @@ int oc_bridge_cmd_run(const char *name, const char *body, size_t n, int timeout_
 /* setup.c: the SBC completes this machine, signed with the key of the link */
 int oc_setup_request(const char *body, char **json, size_t *len);
 int oc_remote_request(const char *method, const char *path, const char *ctype, const char *extra, const char *body, size_t bodylen, int timeout, char **data, size_t *len, int *status);
+/* machine.c: the page "Creator + SBC" on the touchscreen (HappyScreen) */
+void oc_machine_start(void);
+char *oc_machine_choice(const char *body, int *status);     /* JSON, malloc'd. body NULL: GET */
 #endif

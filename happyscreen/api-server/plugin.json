@@ -1,0 +1,6 @@
+{
+  "name": "Creator + SBC",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "The two machines: load, memory, temperature, SoC or tunneled mode, restart"
+}

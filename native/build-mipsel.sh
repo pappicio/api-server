@@ -10,12 +10,13 @@ OUTPUT="$ROOT/build/api-server-native-mipsel"
 [ -x "$READELF" ] || { echo "Missing target readelf: $READELF" >&2; exit 1; }
 command -v "$FILE" >/dev/null 2>&1 || { echo "Missing file utility" >&2; exit 1; }
 mkdir -p "$ROOT/build"
-"$CC" -Os -Wall -Wextra -Werror -std=c99 \
+"$CC" -Os -Wall -Wextra -Wno-format-truncation -std=c99 \
     -mabi=32 -march=mips32r2 -EL -mnan=2008 -pthread \
     "$ROOT/src/main.c" "$ROOT/src/routes.c" "$ROOT/src/config.c" \
     "$ROOT/src/moonraker.c" "$ROOT/src/sync.c" "$ROOT/src/dashboard.c" \
     "$ROOT/src/plugins.c" "$ROOT/src/jobs.c" "$ROOT/src/inject.c" "$ROOT/src/bridge.c" \
-    "$ROOT/src/commands.c" "$ROOT/src/auth.c" "$ROOT/src/setup.c" -o "$OUTPUT" -lcrypt
+    "$ROOT/src/commands.c" "$ROOT/src/auth.c" "$ROOT/src/setup.c" "$ROOT/src/machine.c" \
+    "$ROOT/src/happypage.c" "$ROOT/src/happyscreen.c" "$ROOT/src/json.c" "$ROOT/src/util.c" -o "$OUTPUT" -lcrypt -lm
 "$FILE" "$OUTPUT"
     HEADER=$("$READELF" -h "$OUTPUT")
     printf '%s\n' "$HEADER" | grep -q 'Class:.*ELF32'

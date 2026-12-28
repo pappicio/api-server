@@ -52,6 +52,7 @@ int main(void) {
     if(listen(server_fd,16)<0){perror("listen");close(server_fd);return 1;}
     puts("[API Server] Native C backend listening on TCP 8765.");
     oc_inject_start();
+    oc_machine_start();
     while(running){
         struct sockaddr_in client; socklen_t len=sizeof(client); int fd=accept(server_fd,(struct sockaddr*)&client,&len);
         if(fd<0){if(errno==EINTR)continue;if(!running)break;perror("accept");break;}

@@ -3,3 +3,4 @@ __pycache__/
 
 native/build/*
 !native/build/.gitkeep
+compila.sh
