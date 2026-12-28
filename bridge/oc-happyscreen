@@ -1,8 +1,10 @@
 #!/usr/data/python-hf/bin/python3 -I
 """Command of the bridge (POST /api/cmd/oc-happyscreen): the pages for the touchscreen (HappyPlugins of HappyScreen 0.8.0 or
-later) of the plugins that run on the SBC. install.sh copies it to bridge/cmd/.
+later) of the plugins, on the SBC and on the printer. install.sh copies it to bridge/cmd/.
 
-stdin: {"install": "oc-wled"} or {"remove": "oc-wled"}; "--refresh": the pages already there are brought up to date.
+stdin: {"install": "oc-wled"} or {"remove": "oc-wled"}, from the plugin on the SBC: refused if the printer has its own.
+"--own install oc-wled", "--own remove oc-wled": from the plugin on the printer.
+"--refresh": the pages already there are brought up to date. "--remove-all": all of them away.
 Only the pages that come with the API Server, in its folder happyscreen/, can be written: never another text."""
 import json
 import os
@@ -29,14 +31,20 @@ def files(folder):
     return out
 
 
-def install(name):
+def has_own(name):
+    return os.path.isdir(os.path.join(ROOT, "plugins", name))
+
+
+def install(name, own=False):
     place = os.path.join(SCREEN, "plugins", name)
     if not os.path.isdir(SCREEN):
         print("HappyScreen is not installed: no page for the touchscreen.")
         return
-    if os.path.isdir(os.path.join(ROOT, "plugins", name)):
+    if has_own(name) and not own:
         print("The printer has its own %s: its page is left alone." % name)
         return
+    if own and os.path.islink(place) and os.path.realpath(place).startswith(os.path.join(os.path.realpath(ROOT), "plugins", name) + os.sep):
+        os.unlink(place)        # oc-wled 0.6.0 had it linked by oc-plugin
     if os.path.islink(place) or os.path.exists(place) and not os.path.isfile(os.path.join(place, MARK)):
         print("%s is not from here: left alone." % place)
         return
@@ -60,7 +68,9 @@ def install(name):
     print("Touchscreen page %s: %s. In HappyScreen: Settings, HappyPlugins." % (name, "updated" if had else "installed"))
 
 
-def remove(name):
+def remove(name, own=False):
+    if has_own(name) and not own:
+        return
     place = os.path.join(SCREEN, "plugins", name)
     if os.path.islink(place) or not os.path.isfile(os.path.join(place, MARK)):
         return
@@ -73,7 +83,12 @@ def main():
         folder = os.path.join(SCREEN, "plugins")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             if os.path.isfile(os.path.join(folder, name, MARK)):
-                install(name) if sys.argv[1] == "--refresh" and name in known() else remove(name)
+                install(name, True) if sys.argv[1] == "--refresh" and name in known() else remove(name, True)
+        return
+    if sys.argv[1:2] == ["--own"]:
+        if len(sys.argv) != 4 or sys.argv[2] not in ("install", "remove") or sys.argv[3] not in known():
+            raise SystemExit("bad request")
+        install(sys.argv[3], True) if sys.argv[2] == "install" else remove(sys.argv[3], True)
         return
     try:
         asked = json.loads(sys.stdin.read(4096))
