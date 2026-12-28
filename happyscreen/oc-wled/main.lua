@@ -1,5 +1,5 @@
 -- The WLED strip on the touchscreen. OC WLED signs up to Moonraker as the agent "oc_wled" and this page asks it there:
--- nothing goes through Klipper, so a print is never touched. Put here by oc-tunneled-wled, with the API Server.
+-- nothing goes through Klipper, so a print is never touched. The same file is in oc-wled and in the API Server.
 local STATES = {
   idle = "Idle", heating = "Heating", ready = "Ready", printing = "Printing", paused = "Paused", complete = "Complete",
   cancelled = "Cancelled", cooldown = "Cooling down", error = "Error", klipper_wait = "Waiting for Klipper", klipper_ok = "Klipper ready",
@@ -126,7 +126,7 @@ note = page:text {text = "", colour = "dim"}
 tile = ui.tile {id = "wled", title = "WLED", icon = "light", colour = "accent", page = page, value = "-"}
 
 page:set {
-  on_open = function() open = true; ask("state") end,
+  on_open = function() open = true; ask("state", {opened = true}) end,
   on_close = function() open = false end,
 }
 local turn = 0
