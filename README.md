@@ -527,7 +527,7 @@ macros that the notifier copies here. Without that notifier, or with `opencreato
 
 With [oc-tunneled-opi-pwm-fan](https://github.com/pappicio/oc-tunneled-opi-pwm-fan) on the SBC, the Klipper module
 `klippy/oc_sbc_fan.py` shows `OrangePi3W` in the temperature panel in SoC mode too: temperature, RPM and % of the fan, from the
-values that the SBC sends over the bridge. It appears at the first Klipper start after the first values. Without that plugin, or
+values that the SBC sends over the bridge, read every second. It appears at the first Klipper start after the first values. Without that plugin, or
 with a sensor of that name already in the config, it does nothing.
 
 ## Safe mode switching (native C backend)

@@ -9,7 +9,7 @@ import time
 
 DATA = os.path.join(os.environ.get("OC_ROOT", "/usr/data/opencreator"), "bridge", "data")
 NAME = "OrangePi3W"
-PERIOD = 2.0
+PERIOD = 1.0
 MAX_AGE = 300.0             # older values are not shown: the SBC or the fan plugin is off
 FORGET_AGE = 30 * 86400.0   # nothing for a month: the fan plugin is gone
 CLOCK_SET = 1735689600.0    # 2025: before it, the clock of the printer was not set yet and an age means nothing
