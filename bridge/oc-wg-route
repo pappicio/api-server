@@ -1,0 +1,19 @@
+#!/bin/sh
+# Command of the bridge (POST /api/cmd/oc-wg-route), for an SBC whose kernel has no NAT: oc-tunneled-wireguard asks this printer
+# to send what is for the VPN to the SBC that asks. install.sh copies it to bridge/cmd/.
+# stdin: on | off. Only that network, only through who is asking (OC_BRIDGE_PEER), and only if it is on the network of the printer.
+NET=10.87.92.0/24
+PATH="$PATH:/sbin:/usr/sbin:/opt/sbin"
+read -r WHAT || true
+now() { ip route show 2>/dev/null | sed -n "s|^$NET via \([0-9.]*\).*|\1|p" | head -n 1; }
+case "${OC_BRIDGE_PEER:-}" in 127.*) echo "ERROR: not from here" >&2; exit 1 ;; 10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*) ;;
+    *) echo "ERROR: not from the local network" >&2; exit 1 ;; esac
+case "$OC_BRIDGE_PEER" in *[!0-9.]*) echo "ERROR: address not valid" >&2; exit 1 ;; esac
+[ ! -d /sys/class/net/wg0 ] || { echo "ERROR: this printer has its own oc-wireguard" >&2; exit 1; }
+case "$WHAT" in
+    on)  [ "$(now)" = "$OC_BRIDGE_PEER" ] || { ip route del "$NET" 2>/dev/null; ip route add "$NET" via "$OC_BRIDGE_PEER" || exit 1; }
+         echo "route $NET via $OC_BRIDGE_PEER" ;;
+    off) [ "$(now)" != "$OC_BRIDGE_PEER" ] || ip route del "$NET" || exit 1
+         echo "no route" ;;
+    *)   echo "on or off?" >&2; exit 1 ;;
+esac
