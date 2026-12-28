@@ -27,6 +27,19 @@ typedef struct {
     const char *free_text;  /* hint of the free parameter field, NULL for none */
 } known_script;
 
+/* Not a script of OpenCreator: this machine's own restart */
+#define REBOOT "restart-creator"
+#define REBOOT_TITLE "Restart Creator"
+#define REBOOT_TEXT "Restarts the printer (the Linux of the Creator, the screen too), in the mode it is in now."
+
+/* In tunneled mode the updater does not run: OpenCreator has another command for that, with its own options */
+#define UPDATE "oc-update"
+#define TUNNELED_UPDATE "tunneled/oc-tunneled"
+#define TUNNELED_TEXT "Updates OpenCreator on a tunneled printer (oc-tunneled): its files, the bridge to the SBC and HappyScreen. " \
+    "New firmware of the boards is installed at the next power-on."
+#define TUNNELED_PARAMS "[{\"value\":\"\",\"label\":\"Normal\",\"danger\":false}," \
+    "{\"value\":\"--no-mcu\",\"label\":\"Without the firmware of the boards\",\"danger\":false}]"
+
 static const known_script known[] = {
     {"restart-gui.sh", "Restart screen", "Restarts the touchscreen interface.", 0, 0, "[]", NULL},
     {"restart-klipper.sh", "Restart Klipper", "Restarts the Klipper process on the Creator.", 1, 1, "[]", NULL},
@@ -128,6 +141,12 @@ static void read_header(const char *path, char *text, size_t tcap, char *usage, 
     fclose(f);
 }
 
+/* the updater of tunneled mode, if it is there */
+static int tunneled_update(char *out, size_t cap) {
+    struct stat st;
+    return snprintf(out, cap, "%s/" TUNNELED_UPDATE, base_dir()) < (int)cap && stat(out, &st) == 0 && S_ISREG(st.st_mode) ? 0 : -1;
+}
+
 static int by_name(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
 
 int oc_commands_list(char **json, size_t *len) {
@@ -147,6 +166,12 @@ int oc_commands_list(char **json, size_t *len) {
     put(&b, "{\"success\":true,\"mode\":"); put_str(&b, mode); put(&b, ",\"commands\":[");
     for (size_t i = 0; i < count; i++) {
         const known_script *k = find_known(names[i]);
+        if (!strcmp(names[i], UPDATE) && !strcmp(mode, "tunneled") && !tunneled_update(path, sizeof(path))) {
+            put(&b, i ? ",{\"name\":\"" : "{\"name\":\"");
+            put(&b, UPDATE "\",\"title\":"); put_str(&b, k->title); put(&b, ",\"description\":\"" TUNNELED_TEXT "\",\"usage\":\"\",\"known\":true,"
+                "\"enabled\":true,\"available\":true,\"params\":" TUNNELED_PARAMS ",\"free\":null}");
+            continue;
+        }
         char text[600] = "", usage[200] = "", interp[128];
         script_path(names[i], path, sizeof(path));
         if (!k) read_header(path, text, sizeof(text), usage, sizeof(usage), interp, sizeof(interp));
@@ -164,6 +189,9 @@ int oc_commands_list(char **json, size_t *len) {
         else put(&b, "null");
         put(&b, "}");
     }
+    put(&b, count ? "," : "");
+    put(&b, "{\"name\":\"" REBOOT "\",\"title\":\"" REBOOT_TITLE "\",\"description\":\"" REBOOT_TEXT "\",\"usage\":\"\",\"known\":true,"
+        "\"enabled\":true,\"available\":true,\"params\":[],\"free\":null}");
     put(&b, "]}");
     free(names);
     if (!b.p) return -1;
@@ -179,15 +207,20 @@ static int answer(char **json, size_t *len, int *status, int code, const char *t
 int oc_commands_run(const char *body, char **json, size_t *len, int *status) {
     char name[NAME_CAP] = "", args[ARGS_CAP] = "", force[8] = "", path[640], mode[32];
     char text[600], usage[200], interp[128], cmd[2600], meta[128];
-    const known_script *k; size_t n; int busy;
+    static const known_script reboot_creator = {REBOOT, REBOOT_TITLE, REBOOT_TEXT, 0, 1, "[]", NULL};
+    const known_script *k; size_t n; int busy, reboot, tunneled;
 
-    if (oc_job_field(body, "name", name, sizeof(name)) || script_path(name, path, sizeof(path))) FAIL(404, "Command not found");
+    if (oc_job_field(body, "name", name, sizeof(name))) FAIL(404, "Command not found");
+    reboot = !strcmp(name, REBOOT);
+    if (!reboot && script_path(name, path, sizeof(path))) FAIL(404, "Command not found");
     if (strstr(body, "\"args\"") && oc_job_field(body, "args", args, sizeof(args))) FAIL(400, "Parameters too long or not valid");
     oc_job_field(body, "force", force, sizeof(force));
-    k = find_known(name);
+    k = reboot ? &reboot_creator : find_known(name);
     if (!k && !allowed_in_config(name)) FAIL(403, "Command not enabled: add it to enabled_commands in api-server.json");
     if (oc_get_mode(mode, sizeof(mode))) FAIL(409, "Printer mode is unknown");
-    if (k && k->soc_only && strcmp(mode, "soc")) FAIL(409, "Not available in Tunneled mode");
+    tunneled = !strcmp(mode, "tunneled") && !strcmp(name, UPDATE) && tunneled_update(path, sizeof(path)) == 0;
+    if (k && k->soc_only && strcmp(mode, "soc") && !tunneled) FAIL(409, "Not available in Tunneled mode");
+    if (tunneled && args[strspn(args, " ")] && strcmp(args, "--no-mcu")) FAIL(400, "Unknown parameter");
     /* no quotes, $, ;, |, &, <, >, wildcards...: each word goes in '...' below */
     for (const char *p = args; *p; p++)
         if (!isalnum((unsigned char)*p) && !strchr(" ._:/=@+,%-", *p)) FAIL(400, "Characters not allowed in the parameters");
@@ -203,6 +236,15 @@ int oc_commands_run(const char *body, char **json, size_t *len, int *status) {
         if (busy == 2 && strcmp(name, "restart-klipper.sh")) FAIL(409, "Klipper is busy (calibration, homing or a macro): try again when it is idle");
     }
 
+    if (reboot) {
+#ifdef OC_API_TESTING
+        const char *line = "echo 'The Creator restarts in 3 seconds...'";
+#else
+        const char *line = "echo 'The Creator restarts in 3 seconds...'; sync; sleep 3; /sbin/reboot";
+#endif
+        if (oc_job_run(line, "command " REBOOT "\n")) FAIL(500, "Cannot start the command");
+        return answer(json, len, status, 200, "{\"success\":true}");
+    }
     read_header(path, text, sizeof(text), usage, sizeof(usage), interp, sizeof(interp));
     n = strlen(interp);
     if (!strcmp(interp, "ELF")) interp[0] = 0;

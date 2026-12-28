@@ -21,13 +21,13 @@ for _ in $(seq 1 50); do curl -fsS $B/api/status >/dev/null 2>&1 && curl -sS htt
 list() { curl -fsS $B/api/oc-commands > "$TMP/list.json"; python3 - "$TMP/list.json" "$1" <<'PY' || fail "list: $1"
 import json, sys
 s = {x["name"]: x for x in json.load(open(sys.argv[1]))["commands"]}
-assert list(s) == ["new.sh", "oc-update", "restart-gui.sh", "restart-klipper.sh", "restart-wifi.sh", "support-zip.sh", "tool.py"], list(s)
+assert list(s) == ["new.sh", "oc-update", "restart-gui.sh", "restart-klipper.sh", "restart-wifi.sh", "support-zip.sh", "tool.py", "restart-creator"], list(s)
 assert s["new.sh"]["description"] == 'Turns the "light" on. Really.', s["new.sh"]
 assert s["new.sh"]["usage"] == "new.sh [on | off]", s["new.sh"]
 assert not s["new.sh"]["enabled"] and s["tool.py"]["enabled"] and s["restart-gui.sh"]["enabled"]
-assert [p["value"] for p in s["oc-update"]["params"]] == ["", "all"] and s["restart-gui.sh"]["free"] is None
+assert [p["value"] for p in s["oc-update"]["params"]] == (["", "all"] if sys.argv[2] == "soc" else ["", "--no-mcu"]) and s["restart-gui.sh"]["free"] is None
 off = {n for n, x in s.items() if not x["available"]}
-assert off == (set() if sys.argv[2] == "soc" else {"oc-update", "restart-klipper.sh", "support-zip.sh"}), off
+assert off == (set() if sys.argv[2] == "soc" else {"restart-klipper.sh", "support-zip.sh"}), off
 PY
 }
 run() { curl -sS -X POST -H 'X-OC-Update: 1' $B/api/oc-commands/run --data "$1"; }
@@ -51,7 +51,7 @@ run '{"name":"new.sh","args":"on"}' | grep -q '"success":true' || fail "enabled 
 end; printf '%s' "$J" | grep -q 'arg=<on>' || fail "enabled output"
 echo "PASS run"
 curl -fsS -X POST http://127.0.0.1:17125/test/printing
-for n in restart-klipper.sh oc-update new.sh; do run "{\"name\":\"$n\"}" | grep -q 'is printing' || fail "print guard: $n"; done
+for n in restart-klipper.sh oc-update new.sh restart-creator; do run "{\"name\":\"$n\"}" | grep -q 'is printing' || fail "print guard: $n"; done
 run '{"name":"restart-gui.sh"}' | grep -q '"success":true' || fail "gui while printing"; end
 curl -fsS -X POST http://127.0.0.1:17125/test/idle; curl -fsS -X POST http://127.0.0.1:17125/test/gcode
 run '{"name":"oc-update"}' | grep -q 'Klipper is busy' || fail "busy guard"
@@ -60,10 +60,18 @@ curl -fsS -X POST http://127.0.0.1:17125/test/unavailable
 run '{"name":"restart-klipper.sh"}' | grep -q 'need_force' || fail "unknown state"
 run '{"name":"restart-klipper.sh","force":"1"}' | grep -q '"success":true' || fail "forced"; end
 curl -fsS -X POST http://127.0.0.1:17125/test/idle
+run '{"name":"restart-creator"}' | grep -q '"success":true' || fail "restart of the Creator"
+end; printf '%s' "$J" | grep -q 'restarts in 3 seconds' || fail "restart output"
 echo "PASS print guard"
+run '{"name":"oc-update","args":"--no-mcu"}' | grep -q '"success":true' || fail "update in soc"; end
+printf '%s' "$J" | grep -q 'arg=<--no-mcu>' || fail "soc: the updater of soc"
 chmod 755 "$TMP/base/tunneled/tunneled.sh"
+printf '#!/bin/sh\necho "tunneled updater [$*]"\n' > "$TMP/base/tunneled/oc-tunneled"
 printf '{"enabled_commands": ["tool.py"]}\n' > "$TMP/base/api-server.json"; list tunneled
 run '{"name":"restart-klipper.sh"}' | grep -q 'Not available' || fail "tunneled"
 run '{"name":"restart-gui.sh"}' | grep -q '"success":true' || fail "gui in tunneled"; end
+run '{"name":"oc-update","args":"--no-mcu","force":"1"}' | grep -q '"success":true' || fail "update in tunneled"
+end; printf '%s' "$J" | grep -q 'tunneled updater \[--no-mcu\]' || fail "tunneled updater: $J"
+run '{"name":"oc-update","args":"all"}' | grep -q 'Unknown parameter' || fail "parameter of soc"
 echo "PASS tunneled"
 echo "ALL COMMAND TESTS PASSED"

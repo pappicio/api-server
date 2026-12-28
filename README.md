@@ -160,8 +160,11 @@ The dashboard provides controls for switching between:
 
 Under Controls there is a button for each command in `/usr/data/opencreator/startup/commands`
 (`oc-switchscreen` is left out: the screens have their own buttons). The folder is read every time,
-the output shows in the page, and in Tunneled mode only the ones that work there are shown.
-Restarting Klipper and updating OpenCreator are refused during a print.
+the output shows in the page, and in Tunneled mode only the ones that work there are shown
+(Restart Klipper and Support zip are then in the Mode Monitor, on the SBC).
+In Tunneled mode **OpenCreator update** runs OpenCreator's own `oc-tunneled`, with the choice to leave out the firmware
+of the boards. **Restart Creator** restarts the printer, in both modes.
+Restarting Klipper or the Creator and updating OpenCreator are refused during a print.
 
 A command this plugin does not know is shown but off, because it runs as root. Allow it in
 `/usr/data/opencreator/api-server.json`:
