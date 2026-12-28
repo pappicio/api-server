@@ -57,6 +57,9 @@ echo "[API Server] Installing native C plugin..."
     exit 1
 }
 
+# Klipper sections for the plugins of the SBC, in klipper/config/api-server/ (config/api-server.cfg loads that folder)
+sh "$PLUGIN_DIR/scripts/klipper-sections.sh" install || echo "[API Server] WARNING: Klipper sections not written."
+
 # Remove the previous Script Runner-managed copy.
 if [ -f "$SCRIPTS_DIR/api_server.py" ]; then
     rm -f "$SCRIPTS_DIR/api_server.py"
