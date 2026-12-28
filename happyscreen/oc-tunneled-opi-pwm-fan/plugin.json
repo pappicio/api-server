@@ -1,0 +1,6 @@
+{
+  "name": "SBC fan",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "The PWM fan of the SBC: temperature, speed, graphs and settings"
+}
