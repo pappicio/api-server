@@ -523,6 +523,13 @@ With [oc-tunneled-notifier](https://github.com/pappicio/oc-tunneled-notifier) on
 passes on the notifications of the plugins that call `127.0.0.1:8888`. It also includes `notifier/notifier.cfg`, the custom
 macros that the notifier copies here. Without that notifier, or with `opencreator_notifier` on the printer, it does nothing.
 
+## Fan of the SBC (1.28.1)
+
+With [oc-tunneled-opi-pwm-fan](https://github.com/pappicio/oc-tunneled-opi-pwm-fan) on the SBC, the Klipper module
+`klippy/oc_sbc_fan.py` shows `OrangePi3W` in the temperature panel in SoC mode too: temperature, RPM and % of the fan, from the
+values that the SBC sends over the bridge. It appears at the first Klipper start after the first values. Without that plugin, or
+with a sensor of that name already in the config, it does nothing.
+
 ## Safe mode switching (native C backend)
 
 The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
