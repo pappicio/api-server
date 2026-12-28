@@ -74,6 +74,8 @@ for d in /usr/data/mainsail /usr/data/fluidd; do
     [ -f "$d/index.html" ] && sed -i 's#<!-- opencreator-inject --><script src="opencreator-inject.js" defer></script>##' "$d/index.html"
     rm -f "$d/opencreator-inject.js"
 done
-for n in ocpm-lines oc-wled-macros oc-notifier-macros; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
+# Pages that only this plugin could remove; the plugin on the SBC puts its own back when it is updated
+[ ! -x /usr/data/opencreator/bridge/cmd/oc-happyscreen ] || /usr/data/opencreator/bridge/cmd/oc-happyscreen --remove-all || true
+for n in ocpm-lines oc-wled-macros oc-notifier-macros oc-happyscreen; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
 echo "[API Server] Uninstallation completed."
 echo "[API Server] Configuration preserved: /usr/data/opencreator/api-server.json"

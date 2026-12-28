@@ -1,0 +1,91 @@
+#!/usr/data/python-hf/bin/python3 -I
+"""Command of the bridge (POST /api/cmd/oc-happyscreen): the pages for the touchscreen (HappyPlugins of HappyScreen 0.8.0 or
+later) of the plugins that run on the SBC. install.sh copies it to bridge/cmd/.
+
+stdin: {"install": "oc-wled"} or {"remove": "oc-wled"}; "--refresh": the pages already there are brought up to date.
+Only the pages that come with the API Server, in its folder happyscreen/, can be written: never another text."""
+import json
+import os
+import re
+import shutil
+import sys
+
+ROOT = os.environ.get("OC_API_BASE_DIR") or "/usr/data/opencreator"
+SCREEN = os.environ.get("OC_HAPPYSCREEN_DIR") or "/usr/data/happyscreen"
+PAGES = os.path.join(ROOT, "plugins", "api-server", "happyscreen")
+MARK = ".oc-api-server"        # in a folder that this command wrote: no other one is ever touched
+
+
+def known():
+    return sorted(n for n in os.listdir(PAGES) if re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,40}", n)) if os.path.isdir(PAGES) else []
+
+
+def files(folder):
+    out = {}
+    for name in sorted(os.listdir(folder)):
+        if name != MARK:
+            with open(os.path.join(folder, name), "rb") as f:
+                out[name] = f.read()
+    return out
+
+
+def install(name):
+    place = os.path.join(SCREEN, "plugins", name)
+    if not os.path.isdir(SCREEN):
+        print("HappyScreen is not installed: no page for the touchscreen.")
+        return
+    if os.path.isdir(os.path.join(ROOT, "plugins", name)):
+        print("The printer has its own %s: its page is left alone." % name)
+        return
+    if os.path.islink(place) or os.path.exists(place) and not os.path.isfile(os.path.join(place, MARK)):
+        print("%s is not from here: left alone." % place)
+        return
+    new = files(os.path.join(PAGES, name))
+    if os.path.isdir(place) and files(place) == new:
+        print("Touchscreen page %s: already there." % name)
+        return
+    # complete before HappyScreen sees it: a name with a dot is not a plugin
+    tmp = os.path.join(SCREEN, "plugins", "." + name + ".new")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    for n, data in new.items():
+        with open(os.path.join(tmp, n), "wb") as f:
+            f.write(data)
+    with open(os.path.join(tmp, MARK), "w", encoding="utf-8") as f:
+        f.write("Written by the API Server\n")
+    had = os.path.isdir(place)
+    if had:
+        shutil.rmtree(place)
+    os.rename(tmp, place)
+    print("Touchscreen page %s: %s. In HappyScreen: Settings, HappyPlugins." % (name, "updated" if had else "installed"))
+
+
+def remove(name):
+    place = os.path.join(SCREEN, "plugins", name)
+    if os.path.islink(place) or not os.path.isfile(os.path.join(place, MARK)):
+        return
+    shutil.rmtree(place)
+    print("Touchscreen page %s: removed." % name)
+
+
+def main():
+    if sys.argv[1:] in (["--refresh"], ["--remove-all"]):
+        folder = os.path.join(SCREEN, "plugins")
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if os.path.isfile(os.path.join(folder, name, MARK)):
+                install(name) if sys.argv[1] == "--refresh" and name in known() else remove(name)
+        return
+    try:
+        asked = json.loads(sys.stdin.read(4096))
+        (what, name), = asked.items()
+        if what not in ("install", "remove") or name not in known():
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise SystemExit("bad request")
+    install(name) if what == "install" else remove(name)
+
+
+try:
+    main()
+except OSError as e:
+    raise SystemExit("ERROR: %s" % e)

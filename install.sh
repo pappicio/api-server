@@ -414,6 +414,8 @@ for f in "$PLUGIN_DIR"/bridge/*; do
     cp "$f" "$BRIDGE_CMD/.$n.new" && chmod 755 "$BRIDGE_CMD/.$n.new" && mv -f "$BRIDGE_CMD/.$n.new" "$BRIDGE_CMD/$n" ||
         echo "[API Server] WARNING: bridge command $n not installed."
 done
+# The pages it has put on the touchscreen for the plugins of the SBC: brought up to date, never added here.
+"$BRIDGE_CMD/oc-happyscreen" --refresh || echo "[API Server] WARNING: touchscreen pages not updated."
 
 # Restart API Server after installation or update.
 sh "$PLUGIN_DIR/restart.sh"

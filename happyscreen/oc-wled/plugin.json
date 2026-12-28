@@ -1,0 +1,6 @@
+{
+  "name": "WLED",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "The WLED strip of OC WLED: on and off, brightness, effects to try"
+}
