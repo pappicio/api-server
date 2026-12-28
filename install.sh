@@ -60,6 +60,10 @@ echo "[API Server] Installing native C plugin..."
 # Klipper sections for the plugins of the SBC, in klipper/config/api-server/ (config/api-server.cfg loads that folder)
 sh "$PLUGIN_DIR/scripts/klipper-sections.sh" install || echo "[API Server] WARNING: Klipper sections not written."
 
+# SOC_MODE of an old version: the Klipper of the printer runs only in SoC mode, there is nothing to switch
+"$PYTHON" -I "$PLUGIN_DIR/scripts/move_sections.py" "$MACROS" api-server --if ":8765/api/mode/soc" \
+    "gcode_shell_command oc_soc_mode" "gcode_macro SOC_MODE" || true
+
 # What the versions before have left: the Klipper config in this folder, and the small plugin that showed the fan of the SBC
 rm -rf "$PLUGIN_DIR/config/plugins"
 rm -f "$PLUGIN_DIR/config/oc_sbc_notifier.cfg"
