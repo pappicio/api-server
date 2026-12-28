@@ -533,8 +533,8 @@ with a sensor of that name already in the config, it does nothing.
 ## Klipper sections for other plugins (1.28.5)
 
 What a plugin of the SBC needs in the Klipper of the printer is in `/usr/data/opencreator/klipper/config/api-server/`, one
-`<plugin>.cfg` each. The installer writes `oc-tunneled-notifier.cfg` and `oc-tunneled-opi-pwm-fan.cfg` there, and keeps them up to
-date. Another plugin, or you, can add a file of its own: it is never touched, and it is loaded at the next Klipper start.
+`<plugin>.cfg` each. The installer writes `oc-tunneled-notifier.cfg` and `oc-tunneled-opi-pwm-fan.cfg` there, with
+`api-server.cfg` for its own macro `TUNNELED_MODE`, and keeps them up to date. Another plugin, or you, can add a file of its own: it is never touched, and it is loaded at the next Klipper start.
 
 `config/api-server.cfg`, linked by `oc-plugin`, loads the folder. It is not in `my-printer.cfg` because then a disabled API Server
 would leave sections without their module, and Klipper would not start.
@@ -593,7 +593,7 @@ machines, and installs the missing ones:
 
 For itself, this plugin also installs or checks:
 
-- macros `TUNNELED_MODE` in `my-printer.cfg` (created and included in `printer.cfg` if missing) and the Mainsail menu entry
+- the macro `TUNNELED_MODE` in `klipper/config/api-server/api-server.cfg` (until 1.28.6 it was in `my-printer.cfg`) and the Mainsail menu entry
 - on the SBC, over SSH: updates the Mode Monitor, only if it is older than this API Server needs. To always have the latest, run `oc-plugin update` on the SBC
 
 - **At install** it asks if an SBC is connected. If yes, it asks IP address (suggested when `opencreatorsbc.local` answers), user `[pi]`,

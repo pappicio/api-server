@@ -9,7 +9,7 @@ sh = [["sh", here + "/scripts/klipper-sections.sh", w] for w in ("install", "rem
 def script(n): return subprocess.run(sh[n], env=env, stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
 os.mkdir(C + "/api-server"); retired = C + "/api-server/retired.cfg"
 with open(retired, "w") as h: h.write("# Written by the API Server\n[gone]\n")
-wrote = script(0).count("sections:") == 2 and not os.path.exists(retired) and script(0) == "" and not any(n.startswith(".") for n in os.listdir(C + "/api-server"))
+wrote = script(0).count("sections:") == 3 and not os.path.exists(retired) and script(0) == "" and not any(n.startswith(".") for n in os.listdir(C + "/api-server"))
 for f in glob.glob(P + "/config/*.cfg") + glob.glob(C + "/api-server/*.cfg"):
     with open(f) as h: text = h.read()
     with open(f, "w") as h: h.write(text.replace("/usr/data/opencreator", R))
@@ -30,5 +30,5 @@ with open(C + "/api-server/some-plugin.cfg", "w") as h: h.write("[gcode_macro AD
 third = sections()
 script(1); left = os.listdir(C + "/api-server"); os.remove(P + "/config/api-server.cfg"); os.remove(C + "/plugins/api-server.cfg")
 disabled = sections()
-ok = wrote and left == ["some-plugin.cfg"] and disabled == [] and third == ["gcode_macro ADDED"] + second and first == ["oc_sbc_fan", "oc_sbc_notifier"] and second == ["gcode_macro HELLO"] + first
+ok = wrote and left == ["some-plugin.cfg"] and disabled == [] and third == sorted(["gcode_macro ADDED"] + second) and first == ["gcode_macro TUNNELED_MODE", "gcode_shell_command oc_tunneled_mode", "oc_sbc_fan", "oc_sbc_notifier"] and second == sorted(["gcode_macro HELLO"] + first)
 print("PASS" if ok else "FAIL", first, second, third, wrote, left, disabled); sys.exit(not ok)

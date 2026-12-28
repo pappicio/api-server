@@ -300,42 +300,18 @@ if not any(inc_re.match(l.rstrip("\r\n")) for l in plines):
         f.writelines(plines)
     print("[API Server] Added [include my-printer.cfg] to printer.cfg.")
 
-sections = [
-    (
-        "gcode_shell_command oc_tunneled_mode",
-        """[gcode_shell_command oc_tunneled_mode]
-command: curl -sS --max-time 10 -X POST "http://127.0.0.1:8765/api/mode/tunneled"
-timeout: 15.
-verbose: True"""
-    ),
-    (
-        "gcode_macro TUNNELED_MODE",
-        """[gcode_macro TUNNELED_MODE]
-description: Switch Creator 5 to Tunneled mode
-gcode:
-    RUN_SHELL_COMMAND CMD=oc_tunneled_mode"""
-    )
-]
-
-updated_macros = macros
-for section, content in sections:
-    pattern = r"(?ms)^\[" + re.escape(section) + r"\][ \t]*\n.*?(?=^[\[#;]|\Z)"    # an unindented comment belongs to what follows
-    match = re.search(pattern, updated_macros)
-    if match:
-        replacement = content.rstrip() + "\n\n"
-        updated_macros = updated_macros[:match.start()] + replacement + updated_macros[match.end():]
-    else:
-        if updated_macros and not updated_macros.endswith("\n"):
-            updated_macros += "\n"
-        updated_macros += "\n" + content.rstrip() + "\n"
-
-if updated_macros != macros:
-    backup(macros_path)
-    with open(macros_path, "w") as f:
-        f.write(updated_macros)
-    print("[API Server] Klipper mode macro integration updated.")
-else:
-    print("[API Server] Klipper mode macro integration already current.")
+# TUNNELED_MODE was in my-printer.cfg until 1.28.6. Now it is in api-server/api-server.cfg: taken away here only if it is there.
+if os.path.isfile(os.path.join(os.path.dirname(macros_path), "api-server", "api-server.cfg")):
+    updated_macros = macros
+    for section in ("gcode_shell_command oc_tunneled_mode", "gcode_macro TUNNELED_MODE"):
+        # an unindented comment belongs to what follows
+        updated_macros = re.sub(r"(?ms)^\[" + re.escape(section) + r"\][ \t]*\n.*?(?=^[\[#;]|\Z)", "", updated_macros)
+    if updated_macros != macros:
+        backup(macros_path)
+        updated_macros = updated_macros.rstrip("\n")
+        with open(macros_path, "w") as f:
+            f.write(updated_macros + "\n" if updated_macros else "")
+        print("[API Server] TUNNELED_MODE moved from my-printer.cfg to api-server/api-server.cfg.")
 
 # Configure Mainsail navigation when the Creator IP is available.
 if creator:
