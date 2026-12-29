@@ -1,0 +1,665 @@
+#!/bin/sh
+# Command of the bridge (POST /api/cmd/oc-screen): the touchscreen of the printer for oc-tunneled-display-manager, the Display Manager
+# of the SBC, with nothing that stays in memory here. install.sh copies it to bridge/cmd/. The macros SCREEN_ of the printer and the
+# buttons of the dashboard ask it too, so in SoC mode a switch does not need the SBC.
+# stdin, or the first word after the command:
+#   happy | grumpy | helix   the switch, made by oc-switchscreen of OpenCreator. Not during a print
+#   status                   {"mode","screen","running","installed","busy","last"}
+#   address                  the screen that is on reads Moonraker of the right machine: this one in SoC mode, the SBC in tunneled mode
+#   get                      downloads GrumpyScreen and HelixScreen, if they are missing
+#   on | off                 the Display Manager is on the SBC, or no longer: its macros in the Klipper of the printer
+#   boot                     from the start of the API Server: "address", if the Display Manager is on the SBC
+# With display-manager installed on the printer a switch only writes the file that it watches, and the rest is left to it.
+# What takes time goes on by itself: the answer comes at once, the rest is in the log and in "last".
+# The functions about the screens are those of display-manager/scripts/display-manager.run: keep them equal.
+D="${OC_ROOT:-}/usr/data"
+OC="$D/opencreator"
+PATH="$PATH:/opt/bin:/opt/sbin"
+SCREEN_FILE="$OC/screen"
+INSTALL_STATE="$OC/install.json"
+SWITCHSCREEN="$OC/startup/commands/oc-switchscreen"
+STARTUP_SCRIPTS="$OC/startup/scripts"
+CONFIG_DIR="$OC/klipper/config"
+HELIX_SETTINGS="$D/helixscreen/config/settings.json"
+SCREENS="happy grumpy helix"
+MARK="$OC/bridge/oc-screen.on"
+MACROS="$CONFIG_DIR/api-server/oc-tunneled-display-manager.cfg"
+TMP="${OC_SCREEN_TMP:-/tmp}"
+LOG="$TMP/oc-display-manager.log"
+LOCK="$TMP/.oc-screen.lock"
+LAST="$TMP/.oc-screen.last"
+MR=7125
+PROC_LOOPS=5
+SELF="$0"
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+last() { log "$*"; echo "$*" > "$LAST"; }
+fail() { echo "$*" >&2; exit 1; }
+
+if [ -x "$OC/tunneled/tunneled.sh" ]; then MODE=tunneled; else MODE=soc; fi
+
+own_manager() { [ -f "$OC/plugins/display-manager/opencreator-plugin.json" ]; }
+
+# ---- the screens (from display-manager.run) --------------------------------
+
+# Sets PYTHON (used for the few JSON files, never resident).
+find_python() {
+    for PYTHON in "$OC/klipper/klippy-env/bin/python" $D/python-hf/bin/python3 \
+        "$(command -v python3 2>/dev/null)" "$(command -v python 2>/dev/null)"; do
+        [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && return 0
+    done
+    log "ERROR: Python interpreter not found"
+    return 1
+}
+
+# Sets BIN, SCRIPT and UI (its processes) for a screen.
+screen_info() {
+    case "$1" in
+        happy)
+            BIN=$D/happyscreen/happyscreen
+            SCRIPT=42-happyscreen.sh
+            UI=$D/happyscreen/happyscreen ;;
+        grumpy)
+            BIN=$D/grumpyscreen/grumpyscreen
+            SCRIPT=40-grumpyscreen.sh
+            UI=$D/grumpyscreen/grumpyscreen ;;
+        helix)
+            BIN=$D/helixscreen/bin/helix-screen
+            SCRIPT=41-helixscreen.sh
+            UI=$D/helixscreen/bin/helix- ;;
+        *) return 1 ;;
+    esac
+}
+
+# Sets SCREEN from the file; empty when it is missing or holds something else.
+read_screen() {
+    SCREEN=""
+    { read -r SCREEN < "$SCREEN_FILE"; } 2>/dev/null
+    case "$SCREEN" in
+        happy|grumpy|helix) ;;
+        *) SCREEN="" ;;
+    esac
+}
+
+write_screen() {
+    read_screen
+    [ "$SCREEN" = "$1" ] && return 0
+    printf '%s\n' "$1" > "$SCREEN_FILE.dm" && mv "$SCREEN_FILE.dm" "$SCREEN_FILE" ||
+        log "ERROR: Cannot write $SCREEN_FILE"
+}
+
+# Sets RECORDED: the screen oc-switchscreen or the installer noted in
+# install.json, empty when there is none.
+read_recorded() {
+    RECORDED=""
+    [ -r "$INSTALL_STATE" ] || return 0
+    while read -r LINE || [ -n "$LINE" ]; do
+        case "$LINE" in
+            *'"touchscreen"'*:*)
+                LINE="${LINE#*\"touchscreen\"}"
+                LINE="${LINE#*:}"
+                LINE="${LINE#*\"}"
+                case "${LINE%%\"*}" in
+                    yes) RECORDED=grumpy ;;
+                    helix) RECORDED=helix ;;
+                    happy) RECORDED=happy ;;
+                esac
+                return 0 ;;
+        esac
+    done < "$INSTALL_STATE"
+}
+
+# Sets LOOP_PID to the startup script that runs screen $1. read drops the NULs
+# of cmdline, so the words are joined; no process is started for the search.
+find_loop() {
+    LOOP_PID=""
+    screen_info "$1" || return 1
+    for PROC in /proc/[0-9]*; do
+        LINE=""
+        { read -r LINE < "$PROC/cmdline"; } 2>/dev/null
+        case "$LINE" in
+            sh/*/startup/scripts*/"$SCRIPT" | */sh/*/startup/scripts*/"$SCRIPT")
+                LOOP_PID="${PROC#/proc/}"
+                return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Sets PIDS: the startup script and the programs of screen $1.
+find_processes() {
+    PIDS=""
+    screen_info "$1" || return 1
+    for PROC in /proc/[0-9]*; do
+        LINE=""
+        { read -r LINE < "$PROC/cmdline"; } 2>/dev/null
+        case "$LINE" in
+            sh/*/startup/scripts*/"$SCRIPT" | */sh/*/startup/scripts*/"$SCRIPT" | \
+            "$UI"* | sh"$UI"* | */sh"$UI"*)
+                PIDS="$PIDS ${PROC#/proc/}" ;;
+        esac
+    done
+    [ -n "$PIDS" ]
+}
+
+stop_screen() {
+    find_processes "$1" || return 0
+    kill $PIDS 2>/dev/null
+    sleep 2
+    find_processes "$1" && kill -9 $PIDS 2>/dev/null
+    return 0
+}
+
+# Sets CFG: the file HappyScreen or GrumpyScreen reads (as 40/42 choose it).
+screen_cfg() {
+    screen_info "$1"
+    CFG="$BIN.cfg"
+    [ -d "$CONFIG_DIR" ] && CFG="$CONFIG_DIR/${BIN##*/}.cfg"
+}
+
+# Does screen $1 already point at MOONRAKER_HOST? 127.0.0.1 and localhost are
+# the same; a remote Moonraker also needs a thumbnail folder.
+cfg_ok() {
+    screen_cfg "$1"
+    if [ ! -f "$CFG" ]; then
+        # nothing to correct: not installed, or its default already fits
+        [ ! -f "$BIN.cfg" ] || [ "$MOONRAKER_HOST" = "127.0.0.1" ]
+        return
+    fi
+    awk -v host="$MOONRAKER_HOST" '
+        /^\[moonraker\][[:space:]]*$/ { s=1; next }
+        /^\[/ { s=0 }
+        s && /^[[:space:]]*host[[:space:]]*:/ {
+            v=$0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/[[:space:]#].*$/, "", v)
+            if (v == "localhost") v="127.0.0.1"
+            h=(v == host)
+        }
+        s && /^[[:space:]]*thumbnail_path[[:space:]]*:[[:space:]]*[^[:space:]#]/ { t=1 }
+        END { exit (h && (t || host == "127.0.0.1")) ? 0 : 1 }
+    ' "$CFG"
+}
+
+# Update only the host (and a missing thumbnail_path) in [moonraker].
+write_cfg() {
+    screen_cfg "$1"
+    if [ ! -f "$CFG" ]; then
+        [ -f "$BIN.cfg" ] && cp "$BIN.cfg" "$CFG" || {
+            log "ERROR: $1 configuration not found"
+            return 1
+        }
+    fi
+
+    CFG_TMP="${CFG}.tmp"
+    THUMBS="${BIN%/*}/thumbnails"
+
+    # thumbnail_path (and an existing folder) is needed to show previews
+    # when Moonraker is remote (Tunneled mode).
+    mkdir -p "$THUMBS" || log "WARNING: Cannot create $THUMBS"
+    ADD_THUMB=1
+    if awk '/^\[moonraker\][[:space:]]*$/ {s=1; next} /^\[/ {s=0} s && /^[[:space:]]*thumbnail_path[[:space:]]*:[[:space:]]*[^[:space:]#]/ {f=1} END {exit f ? 0 : 1}' "$CFG"; then
+        ADD_THUMB=0
+    fi
+
+    awk -v host="$MOONRAKER_HOST" -v thumbs="$THUMBS" -v addthumb="$ADD_THUMB" '
+        /^\[moonraker\][[:space:]]*$/ {
+            section=1
+            print
+            next
+        }
+
+        /^\[/ { section=0 }
+
+        section && /^[[:space:]]*host[[:space:]]*:/ {
+            sub(/host[[:space:]]*:[[:space:]]*[^[:space:]#]*/, "host: " host)
+            found=1
+            print
+            if (addthumb == 1)
+                print "thumbnail_path: " thumbs
+            next
+        }
+
+        # An empty thumbnail_path counts as missing: drop it (re-added above).
+        section && /^[[:space:]]*thumbnail_path[[:space:]]*:[[:space:]]*(#.*)?$/ { next }
+
+        { print }
+
+        END {
+            if (!found)
+                exit 2
+        }
+    ' "$CFG" > "$CFG_TMP" || {
+        rm -f "$CFG_TMP"
+        log "ERROR: Host not found in $CFG"
+        return 1
+    }
+
+    mv "$CFG_TMP" "$CFG" || return 1
+    log "Configuration updated: $CFG ($MOONRAKER_HOST)"
+}
+
+# HelixScreen keeps the address in settings.json, under its active printer.
+# helix_host check: 0 it fits, 1 it does not. helix_host write: change it.
+helix_host() {
+    [ -f "$HELIX_SETTINGS" ] || return 0  # HelixScreen writes it at its first start
+    find_python || return 0
+    "$PYTHON" - "$1" "$HELIX_SETTINGS" "$MOONRAKER_HOST" <<'PY'
+import json
+import os
+import shutil
+import sys
+
+action, path, host = sys.argv[1:]
+path = os.path.realpath(path)
+printer = None
+try:
+    with open(path, encoding="utf-8") as f:
+        config = json.load(f)
+    printers = config.get("printers")
+    if isinstance(printers, dict):
+        printer = printers.get(config.get("active_printer_id") or "default")
+    if not isinstance(printer, dict):
+        printer = config.get("printer")
+except (OSError, ValueError, AttributeError):
+    pass
+if not isinstance(printer, dict):
+    sys.exit(0)  # not a layout we know: leave it alone
+
+now = printer.get("moonraker_host")
+if now == "localhost":
+    now = "127.0.0.1"
+if now == host:
+    sys.exit(0)
+if action == "check":
+    sys.exit(1)
+printer["moonraker_host"] = host
+tmp = path + ".dm"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(config, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+    f.flush()
+    os.fsync(f.fileno())
+shutil.copymode(path, tmp)
+os.replace(tmp, path)
+PY
+}
+
+host_ok() {
+    case "$1" in
+        helix) helix_host check ;;
+        *) cfg_ok "$1" ;;
+    esac
+}
+
+write_host() {
+    case "$1" in
+        helix) helix_host write && log "HelixScreen settings: Moonraker $MOONRAKER_HOST" ;;
+        *) write_cfg "$1" ;;
+    esac
+}
+
+# Only when no screen is left running and oc-switchscreen refuses (it does
+# during a print): OpenCreator's own startup script for $1, as at boot.
+start_stock() {
+    screen_info "$1" || return 1
+    [ -f "$BIN" ] && [ -f "$STARTUP_SCRIPTS/$SCRIPT" ] || {
+        log "ERROR: Cannot start $1: $BIN or $SCRIPT is missing"
+        return 1
+    }
+    chmod 755 "$BIN"
+    log "Starting $SCRIPT directly"
+    if command -v setsid > /dev/null; then
+        (setsid sh "$STARTUP_SCRIPTS/$SCRIPT" > /dev/null 2>&1 < /dev/null &)
+    else
+        (nohup sh "$STARTUP_SCRIPTS/$SCRIPT" > /dev/null 2>&1 < /dev/null &)
+    fi
+}
+
+# An update can leave a turned-off screen executable: only one may start at boot.
+turn_off_others() {
+    for NAME in $SCREENS; do
+        [ "$NAME" = "$1" ] && continue
+        screen_info "$NAME"
+        [ -f "$BIN" ] && [ -x "$BIN" ] && chmod 644 "$BIN"
+    done
+}
+
+# ---- this command ----------------------------------------------------------
+
+ip_ok() { case "$1" in ''|*[!0-9.]*|*..*) return 1 ;; *.*.*.*) return 0 ;; *) return 1 ;; esac; }
+
+get_url() { curl -s -m "$1" "$2" 2>/dev/null; }
+
+# Moonraker of the machine where Klipper runs. $1: tries, 5 s apart (mDNS may still be starting)
+set_host() {
+    MOONRAKER_HOST=127.0.0.1
+    [ "$MODE" = tunneled ] || return 0
+    NAME="$(sed -n 's/.*"remote_host"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OC/api-server.json" 2>/dev/null | head -n 1)"
+    case "$NAME" in ''|*[!A-Za-z0-9._-]*) MOONRAKER_HOST=""; return 1 ;; esac
+    if ip_ok "$NAME"; then MOONRAKER_HOST="$NAME"; return 0; fi
+    N=0
+    while :; do
+        MOONRAKER_HOST="$(avahi-resolve-host-name -4 "$NAME" 2>/dev/null | awk 'NR==1 {print $2}')"
+        ! ip_ok "$MOONRAKER_HOST" || return 0
+        N=$((N + 1))
+        [ "$N" -lt "$1" ] || { MOONRAKER_HOST=""; return 1; }
+        sleep 5
+    done
+}
+
+# oc-switchscreen asks this machine only: in tunneled mode the print is on the SBC
+printing() {
+    case "$(get_url 5 "http://$1:$MR/printer/objects/query?print_stats=state")" in
+        *'"printing"'* | *'"paused"'*) return 0 ;;
+    esac
+    return 1
+}
+
+# Sets RUNNING: the screen whose startup script is there
+find_running() {
+    for RUNNING in $SCREENS; do find_loop "$RUNNING" && return 0; done
+    RUNNING=""
+    return 1
+}
+
+busy() {
+    P="$(cat "$LOCK/pid" 2>/dev/null)"
+    [ -n "$P" ] && [ -r "/proc/$P/cmdline" ] && tr '\000' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'oc-screen'
+}
+
+lock() {
+    mkdir "$LOCK" 2>/dev/null || {
+        busy && return 1
+        sleep 1             # it may be writing its number
+        busy && return 1
+        rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || return 1
+    }
+    echo "$$" > "$LOCK/pid"
+    trap 'rm -rf "$LOCK"' EXIT
+    trap 'exit 1' INT TERM
+}
+
+later() {       # goes on after the answer
+    if command -v setsid > /dev/null; then (setsid sh "$SELF" "$@" > /dev/null 2>&1 < /dev/null &)
+    else (nohup sh "$SELF" "$@" > /dev/null 2>&1 < /dev/null &); fi
+}
+
+switchscreen() {
+    if ! grep -q 'happyscreen' "$SWITCHSCREEN" 2>/dev/null; then
+        OUTPUT="oc-switchscreen is missing or too old: update OpenCreator"; log "ERROR: $OUTPUT"
+        return 1
+    fi
+    OUTPUT="$(sh "$SWITCHSCREEN" "$1" 2>&1)"
+    RESULT=$?
+    log "oc-switchscreen $1 (exit $RESULT): $OUTPUT"
+    return "$RESULT"
+}
+
+# The screen that is on points at the wrong address: stop it (HelixScreen would write its settings back over ours), correct it,
+# start it again.
+fix_host() {
+    host_ok "$1" && return 0
+    log "$1: setting Moonraker to $MOONRAKER_HOST"
+    stop_screen "$1"
+    write_host "$1"
+    switchscreen "$1" || start_stock "$1"
+}
+
+job_switch() {
+    lock || { log "busy: $1 not done"; exit 1; }
+    set_host 1 || log "The SBC does not answer: the address of Moonraker stays as it is"
+    [ -z "$MOONRAKER_HOST" ] || host_ok "$1" || write_host "$1"
+    if switchscreen "$1"; then
+        turn_off_others "$1"
+        write_screen "$1"
+        sleep 2
+        [ -z "$MOONRAKER_HOST" ] || fix_host "$1"       # one downloaded just now has its default address
+        last "$1 is on"
+        exit 0
+    fi
+    WHY="$(printf '%s' "$OUTPUT" | tail -n 1)"
+    find_running || {       # nothing is left on: as at the start of the printer
+        read_recorded
+        RUNNING="${RECORDED:-$1}"
+        start_stock "$RUNNING"
+    }
+    write_screen "$RUNNING"
+    last "$1 refused, $RUNNING stays: $WHY"
+    exit 1
+}
+
+# $1: tries for the address of the SBC
+job_address() {
+    lock || exit 0
+    N=0
+    until find_running || [ "$N" -ge "$PROC_LOOPS" ]; do sleep 1; N=$((N + 1)); done
+    [ -n "$RUNNING" ] || { log "address: no screen is on"; exit 0; }
+    set_host "$1" || { log "address: the SBC does not answer"; exit 1; }
+    host_ok "$RUNNING" || { fix_host "$RUNNING"; last "$RUNNING reads Moonraker of $MOONRAKER_HOST"; }
+    exit 0
+}
+
+job_get() {
+    lock || exit 1
+    BAD=""
+    [ -f "$D/grumpyscreen/grumpyscreen" ] || { last "downloading GrumpyScreen"; get_grumpy >> "$LOG" 2>&1 || BAD="GrumpyScreen"; }
+    [ -f "$D/helixscreen/bin/helix-screen" ] || { last "downloading HelixScreen"; get_helix >> "$LOG" 2>&1 || BAD="$BAD HelixScreen"; }
+    # only the chosen one may start with the printer
+    find_running && turn_off_others "$RUNNING"
+    if [ -n "$BAD" ]; then last "not downloaded:$( [ "${BAD# }" = "$BAD" ] && echo " ")$BAD"; else last "all the screens are there"; fi
+    [ -z "$BAD" ]
+}
+
+get_helix() {
+    URL="https://github.com/prestonbrown/helixscreen/releases/download/v1.1.0-rc.4/helixscreen-k1-v1.1.0-rc.4.tar.gz"
+    W="$D/.oc-screen-helix"; rm -rf "$W"; mkdir -p "$W/x" || return 1
+    # FlashForge's curl has no certificates, and its LD_LIBRARY_PATH breaks Entware's
+    CURL=curl; [ ! -x /opt/bin/curl ] || CURL=/opt/bin/curl
+    ( unset LD_LIBRARY_PATH; "$CURL" -fsSL --retry 2 -o "$W/a.tgz" "$URL" ) && tar -xzf "$W/a.tgz" -C "$W/x" &&
+        [ -f "$W/x/helixscreen/bin/helix-screen" ] && mkdir -p "$D/helixscreen" && cp -a "$W/x/helixscreen/." "$D/helixscreen/" &&
+        find "$D/helixscreen/bin" -type f -exec chmod 755 {} \;
+    R=$?
+    rm -rf "$W"
+    return $R
+}
+
+get_grumpy() {
+    find_python || return 1
+    "$PYTHON" - "$D/grumpyscreen" <<'PY'
+import json
+import shutil
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+dest = Path(sys.argv[1])
+api = "https://api.github.com/repos/FlashForge-C5-Modding-Group/grumpyscreen/releases/latest"
+headers = {"User-Agent": "OpenCreator-DisplayManager"}
+
+def get(url):
+    return urllib.request.urlopen(
+        urllib.request.Request(url, headers=headers), timeout=90
+    )
+
+with get(api) as response:
+    release = json.load(response)
+
+print("[INFO] Release:", release.get("tag_name"))
+
+assets = release.get("assets", [])
+candidates = [
+    a for a in assets
+    if any(x in a["name"].lower() for x in ("mips", "mipsel", "xburst", "k1"))
+    and a["name"].lower().endswith((".tar.gz", ".tgz", ".tar", ".zip"))
+]
+
+if len(candidates) != 1:
+    print("[ERROR] Expected exactly one MIPS/K1 archive.")
+    for asset in assets:
+        print("  " + asset["name"])
+    sys.exit(1)
+
+asset = candidates[0]
+print("[DOWNLOAD]", asset["name"])
+
+with tempfile.TemporaryDirectory(prefix="grumpy-") as tmp:
+    archive = Path(tmp) / asset["name"]
+
+    with get(asset["browser_download_url"]) as response, archive.open("wb") as out:
+        shutil.copyfileobj(response, out)
+
+    extracted = Path(tmp) / "extract"
+    extracted.mkdir()
+
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as z:
+            for name in z.namelist():
+                p = Path(name)
+                if p.is_absolute() or ".." in p.parts:
+                    raise SystemExit("[ERROR] Unsafe archive path")
+            z.extractall(extracted)
+
+    elif tarfile.is_tarfile(archive):
+        with tarfile.open(archive) as t:
+            for member in t.getmembers():
+                p = Path(member.name)
+                if p.is_absolute() or ".." in p.parts:
+                    raise SystemExit("[ERROR] Unsafe archive path")
+            t.extractall(extracted)
+    else:
+        raise SystemExit("[ERROR] Unsupported archive format")
+
+    binaries = list(extracted.rglob("grumpyscreen"))
+    if not binaries:
+        raise SystemExit("[ERROR] grumpyscreen binary not found")
+
+    source_dir = binaries[0].parent
+    dest.mkdir(parents=True, exist_ok=True)
+
+    for item in source_dir.iterdir():
+        target = dest / item.name
+        if item.is_dir():
+            shutil.copytree(item, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, target)
+
+    installed = dest / "grumpyscreen"
+    if not installed.is_file():
+        raise SystemExit("[ERROR] GrumpyScreen installation failed")
+
+    installed.chmod(installed.stat().st_mode | 0o111)
+    print("[OK] GrumpyScreen installed.")
+PY
+}
+
+restart_klipper() {
+    [ "$MODE" = soc ] || return 0       # it is off here: read at its next start
+    case "$(get_url 5 "http://127.0.0.1:$MR/printer/objects/query?print_stats=state")" in
+        *'"printing"'* | *'"paused"'*) echo "A print is running: restart Klipper when it ends, for the SCREEN_ macros."; return 0 ;;
+        *'"state"'*) ;;
+        *) return 0 ;;
+    esac
+    curl -s -m 10 -o /dev/null -X POST "http://127.0.0.1:$MR/printer/gcode/script?script=RESTART" 2>/dev/null || true
+    echo "Klipper restarted."
+}
+
+write_macros() {
+    # the folder comes with the API Server: without it nothing would read the file
+    [ -d "$CONFIG_DIR/api-server" ] || return 1
+    {
+        echo "# Written by OC Tunneled Display Manager: changes are lost at its next update."
+        echo "# The switch is made here, by the API Server: the SBC may be off."
+        for S in GRUMPY:GrumpyScreen HELIX:HelixScreen HAPPY:HappyScreen; do
+            UP="${S%%:*}"; LOW="$(echo "$UP" | tr 'A-Z' 'a-z')"
+            printf '\n[gcode_shell_command switch_%s]\ncommand: curl -sS --max-time 10 -X POST -d %s http://127.0.0.1:8765/api/cmd/oc-screen\ntimeout: 12.\nverbose: False\n' "$LOW" "$LOW"
+            printf '\n[gcode_macro SCREEN_%s]\ndescription: Switch to %s\ngcode:\n    RUN_SHELL_COMMAND CMD=switch_%s\n' "$UP" "${S#*:}" "$LOW"
+        done
+    } > "$MACROS.new" || return 1
+    if cmp -s "$MACROS.new" "$MACROS"; then rm -f "$MACROS.new"; return 2; fi
+    chmod 644 "$MACROS.new" && mv -f "$MACROS.new" "$MACROS"
+}
+
+status() {
+    read_screen
+    find_running
+    HAVE=""
+    for S in $SCREENS; do
+        screen_info "$S"
+        [ ! -f "$BIN" ] || HAVE="$HAVE${HAVE:+,}\"$S\""
+    done
+    if busy; then B=true; else B=false; fi
+    L="$(head -n 1 "$LAST" 2>/dev/null | tr -d '\000-\037"\\' | cut -c1-300)"
+    printf '{"mode":"%s","screen":"%s","running":"%s","installed":[%s],"busy":%s,"last":"%s"}\n' "$MODE" "$SCREEN" "$RUNNING" "$HAVE" "$B" "$L"
+}
+
+case "${1:-}" in
+    --switch) job_switch "$2" ;;
+    --address) job_address "$2" ;;
+    --get) job_get; exit $? ;;
+    '') read -r WHAT || true ;;
+    *) WHAT="$1" ;;
+esac
+
+case "${WHAT:-}" in
+    happy | grumpy | helix)
+        if own_manager; then
+            write_screen "$WHAT"
+            read_screen; [ "$SCREEN" = "$WHAT" ] || fail "cannot write $SCREEN_FILE"
+            echo "$WHAT: asked to the Display Manager of the printer"; exit 0
+        fi
+        busy && fail "the screen is being changed: try again in a moment"
+        if find_running && [ "$RUNNING" = "$WHAT" ]; then write_screen "$WHAT"; echo "$WHAT is already on"; exit 0; fi
+        screen_info "$WHAT"
+        # HappyScreen is downloaded by oc-switchscreen
+        if [ "$WHAT" != happy ] && [ ! -f "$BIN" ]; then
+            [ -z "$RUNNING" ] || write_screen "$RUNNING"
+            fail "$WHAT is not installed"
+        fi
+        # in tunneled mode the print is on the machine that asks, or on the one of api-server.json
+        AT=127.0.0.1
+        if [ "$MODE" = tunneled ]; then
+            AT="${OC_BRIDGE_PEER:-}"
+            case "$AT" in ''|127.*) set_host 1; AT="$MOONRAKER_HOST" ;; esac
+        fi
+        if [ -n "$AT" ] && printing "$AT"; then
+            [ -z "$RUNNING" ] || write_screen "$RUNNING"
+            fail "a print is running: switch after it ends"
+        fi
+        echo "switching to $WHAT" > "$LAST"
+        later --switch "$WHAT"
+        echo "switching to $WHAT" ;;
+    status) status ;;
+    address)
+        [ -f "$MARK" ] && ! own_manager || { echo "not here"; exit 0; }
+        later --address 1
+        echo "checking" ;;
+    boot)
+        [ -f "$MARK" ] && ! own_manager || exit 0
+        later --address 12 ;;
+    get)
+        if [ -f "$D/grumpyscreen/grumpyscreen" ] && [ -f "$D/helixscreen/bin/helix-screen" ]; then echo "all the screens are there"; exit 0; fi
+        busy && fail "busy: try again in a moment"
+        echo "downloading" > "$LAST"
+        later --get
+        echo "downloading" ;;
+    on)
+        ! own_manager || fail "the printer has its own Display Manager: oc-plugin remove display-manager"
+        grep -q 'happyscreen' "$SWITCHSCREEN" 2>/dev/null || fail "oc-switchscreen is missing or too old: update OpenCreator"
+        mkdir -p "${MARK%/*}" && : > "$MARK" || fail "cannot write $MARK"
+        write_macros
+        case $? in
+            0) echo "Macros SCREEN_ in api-server/${MACROS##*/}."; restart_klipper ;;
+            1) echo "No Klipper config here: no macros." ;;
+            2) echo "Macros SCREEN_ already up to date." ;;
+        esac ;;
+    off)
+        rm -f "$MARK"
+        if [ -f "$MACROS" ] && head -n 1 "$MACROS" | grep -q '^# Written by OC Tunneled Display Manager'; then
+            rm -f "$MACROS"; echo "Macros SCREEN_ removed."; restart_klipper
+        fi
+        echo "The screen that is on stays on." ;;
+    *) fail "happy, grumpy, helix, status, address, get, on or off" ;;
+esac
+exit 0
