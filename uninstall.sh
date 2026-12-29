@@ -78,6 +78,5 @@ done
 [ ! -x /usr/data/opencreator/bridge/cmd/oc-happyscreen ] || /usr/data/opencreator/bridge/cmd/oc-happyscreen --remove-all || true
 for n in ocpm-lines oc-wled-macros oc-notifier-macros oc-happyscreen oc-wg-route; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
 sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/klipper-sections.sh" remove || true
-sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/ram-boost.sh" back || true
 echo "[API Server] Uninstallation completed."
 echo "[API Server] Configuration preserved: /usr/data/opencreator/api-server.json"

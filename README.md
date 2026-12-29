@@ -545,12 +545,6 @@ The API checks the Moonraker belonging to the current mode: local Moonraker in S
 
 Remote synchronization runs before changing the mode marker, and the newest data always wins whatever the mode: toolchanges by the larger `Total`, nozzle hours by the larger value per tool (both sides updated), firmwareRes files by the newer modification time. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
 
-## RAM of the Creator 5 (1.30.5)
-
-The kernel of the Creator 5 answers to fragmented memory by keeping blocks of 64 MB free (`vm.watermark_boost_factor`): the RAM in
-use jumped from 25% to 40 or 53% with no program using it. The API Server turns that off every time it starts
-(`scripts/ram-boost.sh`). Uninstalling puts it back.
-
 ## Bridge (1.17.0): canale generico SBC <-> Creator
 
 Bacheca dati in `/usr/data/opencreator/bridge/data/<chiave>` (chiave `[a-z0-9_-]`, max 32 caratteri, valore max 4 KB):
