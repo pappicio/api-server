@@ -76,7 +76,7 @@ for d in /usr/data/mainsail /usr/data/fluidd; do
 done
 # Pages that only this plugin could remove; the plugin on the SBC puts its own back when it is updated
 [ ! -x /usr/data/opencreator/bridge/cmd/oc-happyscreen ] || /usr/data/opencreator/bridge/cmd/oc-happyscreen --remove-all || true
-for n in ocpm-lines oc-wled-macros oc-notifier-macros oc-happyscreen oc-wg-route; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
+for n in ocpm-lines oc-wled-macros oc-notifier-macros oc-happyscreen oc-wg-route oc-screen oc-midi-play oc-midi-files; do rm -f "/usr/data/opencreator/bridge/cmd/$n"; done
 sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/klipper-sections.sh" remove || true
 echo "[API Server] Uninstallation completed."
 echo "[API Server] Configuration preserved: /usr/data/opencreator/api-server.json"

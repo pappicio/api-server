@@ -568,6 +568,9 @@ Installati da questo plugin, per scrivere nei config della Creator in tunneled, 
 | `oc-wled-macros` (1.24.6) | `oc-tunneled-wled` | le sue macro WLED e la luce della stampante, in `config/api-server/oc-tunneled-wled.cfg` |
 | `oc-happyscreen` (1.24.7) | `oc-tunneled-wled`, `oc-wled`, `oc-tunneled-power-manager`, `opencreator_power_manager`, `oc-tunneled-spaghetti`, `oc-spaghetti`, `oc-tunneled-notifier`, `opencreator_notifier`, `oc-midi`, `oc-tunneled-opi-pwm-fan`, `oc-wireguard` (1.30.0) | la loro pagina per lo schermo (HappyPlugin di HappyScreen 0.8.0+), in `/usr/data/happyscreen/plugins`: solo quelle nella cartella `happyscreen/` di questo plugin. Dalla 1.24.13 l'app Android le legge da qui (`{"pages": 0}`, sola lettura) |
 | `oc-wg-route` (1.30.1) | `oc-tunneled-wireguard` | niente: mette o toglie la rotta `10.87.92.0/24` verso l'SBC che chiama, solo se il kernel di quell'SBC non ha la NAT |
+| `oc-screen` (1.31.0) | `oc-tunneled-display-manager`, le macro `SCREEN_`, i bottoni della dashboard | cambia schermo con `oc-switchscreen` (mai durante una stampa), l'indirizzo di Moonraker nel config dello schermo, e le macro in `config/api-server/oc-tunneled-display-manager.cfg`. Niente resta in memoria |
+| `oc-midi-play` (1.32.0) | `oc-tunneled-midi` | niente: in tunneled suona un file MIDI sul buzzer, preso dall'SBC che lo chiede, e finisce col brano. In C: sorgente `native/midi/oc_midi_play.c`, col comando per compilarlo in testa |
+| `oc-midi-files` (1.32.0) | `oc-tunneled-midi` | i brani in `config/midi/` e le macro in `config/api-server/oc-tunneled-midi.cfg`, anche in SoC. Le macro le scrive lui dalla lista dei brani |
 
 Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
 `POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.

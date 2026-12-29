@@ -1,0 +1,187 @@
+#!/usr/data/python-hf/bin/python3 -I
+"""Command of the bridge (POST /api/cmd/oc-midi-files): the songs and the macros of oc-tunneled-midi on the printer, for SoC mode,
+when they are played by [creator5_midi] of OpenCreator in the Klipper of the printer. install.sh copies it to bridge/cmd/.
+
+stdin: {"port": 8795}      asks http://<who asks>:8795/api/printer for the list, and takes the songs that are missing or different
+       {"remove": true}    takes the macros away; the songs stay
+Written: klipper/config/midi/*.mid and klipper/config/api-server/oc-tunneled-midi.cfg. The macros are made here from the list, never
+taken as a text. Same build() as oc-tunneled-midi/app/macros.py: keep them equal.
+Exit 3: no Klipper config or an old API Server. Exit 4: the printer has its own oc-midi."""
+import json
+import os
+import re
+import sys
+import urllib.request
+import zlib
+
+ROOT = os.environ.get("OC_API_BASE_DIR") or "/usr/data/opencreator"
+CONFIG = os.path.join(ROOT, "klipper", "config")
+FOLDER, OURS = os.path.join(CONFIG, "midi"), os.path.join(ROOT, "bridge", "oc-midi-files.json")
+CFG, OLD = os.path.join(CONFIG, "api-server", "oc-tunneled-midi.cfg"), os.path.join(CONFIG, "api-server", "oc-midi.cfg")
+MAX_MIDI, MAX_SONGS = 1 << 20, 300
+
+# --- the same in both files, from here
+HEAD = "# Written by OC Tunneled MIDI"
+FILE = re.compile(r"(?i)[a-z0-9][a-z0-9._-]{0,85}\.midi?")
+MACRO = re.compile(r"(?=.{3,40}$)(?!_)[A-Z_]{2,}[0-9]*")
+EVENTS = ("none", "complete", "cancelled", "error", "start")
+SONGS_ON_PRINTER = "/usr/data/opencreator/klipper/config/midi"
+
+
+def checked(s):
+    """A song of a list from outside, or ValueError"""
+    out = {"file": s["file"], "macro": s["macro"], "event": s["event"], "crc": s["crc"], "speed": round(float(s["speed"]), 4)}
+    out.update((k, int(s[k])) for k in ("level", "transpose", "channel"))
+    if not (FILE.fullmatch(out["file"]) and (out["macro"] == "" or MACRO.fullmatch(out["macro"])) and out["event"] in EVENTS
+            and type(out["crc"]) is int and 0.1 <= out["speed"] <= 10 and 1 <= out["level"] <= 100 and -48 <= out["transpose"] <= 48
+            and 0 <= out["channel"] <= 16):
+        raise ValueError("song not valid: %.40r" % out["file"])
+    return out
+
+
+def build(songs, local=""):
+    """(text, rev). local: "" for the Klipper of the printer; for the one of the SBC, the address of the service that is asked to play.
+    rev: a number that changes with the text, to see if Klipper has loaded it."""
+    def play(s):
+        if local:
+            return 'RUN_SHELL_COMMAND CMD=oc_midi PARAMS="http://%s/api/play?file=%s"' % (local, s["file"])
+        return 'C5_MIDI FILE="%s" SPEED=%g LEVEL=%d TRANSPOSE=%d CHANNEL=%d' % (
+            s["file"], s["speed"], s["level"], s["transpose"], s["channel"])
+    if local:
+        c = ("# The songs are here, and the buzzer is on the printer: the service sends them there.\n[gcode_shell_command oc_midi]\n"
+             "command: curl -s -S -m 15 -X POST -H X-OC-Midi:1 -d x\ntimeout: 17\nverbose: False\n\n"
+             "[gcode_macro MIDI_STOP]\ndescription: MIDI: stop\ngcode:\n"
+             "    RUN_SHELL_COMMAND CMD=oc_midi PARAMS=\"http://%s/api/stop\"\n" % local)
+    else:
+        c = ("[creator5_midi]\nlevel: 80\nfolder: %s\n\n[gcode_macro MIDI_STOP]\ndescription: MIDI: stop\ngcode:\n"
+             "    C5_MIDI_STOP\n" % SONGS_ON_PRINTER)
+    for s in songs:
+        if s["macro"]:
+            c += "\n[gcode_macro %s]\ndescription: MIDI: %s\ngcode:\n    %s\n" % (s["macro"], s["file"], play(s))
+    by = {}
+    for s in songs:
+        by.setdefault(s["event"], s)
+    if "start" in by:
+        c += "\n# Klipper started\n[delayed_gcode _OC_MIDI_START]\ninitial_duration: 8\ngcode:\n    %s\n" % play(by["start"])
+    if any(e in by for e in EVENTS[1:4]):
+        c += ("\n# Songs that start when a print ends. The timer is set again before playing: a missing file\n"
+              "# must not stop it.\n[delayed_gcode _OC_MIDI_WATCH]\ninitial_duration: 5\ngcode:\n"
+              "    {% set now = printer.print_stats.state %}\n"
+              "    {% set last = printer['gcode_macro _OC_MIDI'].last %}\n"
+              "    UPDATE_DELAYED_GCODE ID=_OC_MIDI_WATCH DURATION=3\n"
+              "    {% if now != last %}\n"
+              "        SET_GCODE_VARIABLE MACRO=_OC_MIDI VARIABLE=last VALUE=\"'{now}'\"\n")
+        for e in EVENTS[1:4]:
+            if e in by:
+                c += ("        {%% if now == '%s' and last in ['printing', 'paused'] %%}\n            %s\n        {%% endif %%}\n"
+                      % (e, play(by[e])))
+        c += "    {% endif %}\n"
+    rev = 5381
+    for b in c.encode():
+        rev = (rev * 33 + b) & 0xFFFFFFFF
+    rev %= 1000000000
+    return ("%s: change it from its page, edits here are replaced.\n"
+            "# Loaded by the API Server (printer) or the Mode Monitor (SBC); removed when the plugin is uninstalled.\n\n"
+            "[gcode_macro _OC_MIDI]\nvariable_rev: %d\nvariable_last: ''\ngcode:\n    M400\n\n%s" % (HEAD, rev, c)), rev
+# --- to here
+
+
+def fail(code, text):
+    print(text, file=sys.stderr)
+    sys.exit(code)
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, data):
+    owner = os.stat(CONFIG)
+    with open(path + ".new", "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(path + ".new", 0o644)
+    os.chown(path + ".new", owner.st_uid, owner.st_gid)
+    os.replace(path + ".new", path)
+
+
+def get(url, limit):
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=10) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("too long")
+    return data
+
+
+def main():
+    try:
+        asked = json.loads(sys.stdin.read(4096))
+        port = asked.get("port")
+        if asked != {"remove": True} and not (type(port) is int and 0 < port < 65536):
+            raise ValueError
+    except (ValueError, AttributeError):
+        fail(2, "bad request")
+    if port is None:
+        gone = (read(CFG) or b"").decode("utf-8", "replace").startswith(HEAD)
+        if gone:
+            os.unlink(CFG)
+        print("macros removed" if gone else "nothing to remove")
+        return
+    if os.path.isdir(os.path.join(ROOT, "plugins", "oc-midi")):
+        fail(4, "the printer has its own oc-midi")
+    if not os.path.isfile(os.path.join(CONFIG, "api-server", "api-server.cfg")):
+        fail(3, "no Klipper config of the API Server on the printer")
+    peer = os.environ.get("OC_BRIDGE_PEER", "")
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", peer):
+        fail(1, "who is asking?")
+    base = "http://%s:%d/api/" % (peer, port)
+    try:
+        songs = [checked(s) for s in json.loads(get(base + "printer", 1 << 18))["songs"]]
+        if len(songs) > MAX_SONGS or len({s["file"] for s in songs}) != len(songs):
+            raise ValueError("list")
+        if not os.path.isdir(FOLDER):
+            os.mkdir(FOLDER, 0o755)
+            owner = os.stat(CONFIG)
+            os.chown(FOLDER, owner.st_uid, owner.st_gid)
+        new = 0
+        for s in songs:
+            path = os.path.join(FOLDER, s["file"])
+            here = read(path)
+            if here is None or zlib.crc32(here) != s["crc"]:
+                data = get(base + "file?file=" + s["file"], MAX_MIDI)
+                if zlib.crc32(data) != s["crc"]:
+                    raise ValueError(s["file"] + " has changed meanwhile")
+                write(path, data)
+                new += 1
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        fail(1, "the songs cannot be read from the SBC: %s" % e)
+    # those put here before that are no longer on the SBC. What somebody else put here stays
+    names = sorted(s["file"] for s in songs)
+    try:
+        before = [n for n in json.loads(read(OURS) or b"[]") if FILE.fullmatch(n)]
+    except (ValueError, TypeError):
+        before = []
+    away = [n for n in before if n not in names and os.path.isfile(os.path.join(FOLDER, n))]
+    text = build(songs)[0].encode()
+    changed = read(CFG) != text
+    if changed:
+        write(CFG, text)
+    if (read(OLD) or b"").startswith(b"# Written by the oc-midi plugin"):       # of the plugin that was here before
+        os.unlink(OLD)
+        changed = True
+    for n in away:
+        os.unlink(os.path.join(FOLDER, n))
+    if before != names:
+        write(OURS, json.dumps(names).encode())
+    print(json.dumps({"changed": changed, "songs": new, "removed": len(away)}))
+
+
+try:
+    main()
+except OSError as e:
+    fail(1, str(e))

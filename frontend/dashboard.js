@@ -183,7 +183,9 @@
         "oc-spaghetti": "oc-tunneled-spaghetti",
         "opencreator_notifier": "oc-tunneled-notifier",
         "opencreator_power_manager": "oc-tunneled-power-manager",
-        "oc-cfg-sync": "oc-tunneled-cfg-sync"
+        "oc-cfg-sync": "oc-tunneled-cfg-sync",
+        "display-manager": "oc-tunneled-display-manager",
+        "oc-midi": "oc-tunneled-midi"
     };
     // the version on the SBC of a plugin that is not on the printer, if it is installed there
     const twinOf = p => !p.installed && Object.hasOwn(TWINS, p.id)
@@ -252,8 +254,9 @@
 
         const grid = el("div", "oc-pl-grid");
         const test = FILTERS.find(item => item[0] === reportFilter)[2];
-        for (const plugin of report.plugins.filter(test)) {
-            const card = el("article", "oc-pl-card");
+        for (const plugin of essentialFirst(report.plugins.filter(test))) {
+            const essential = ESSENTIAL.includes(plugin.id);
+            const card = el("article", "oc-pl-card" + (essential ? " oc-pl-key" : ""));
             const twin = twinOf(plugin);
             const badges = el("div", "oc-pl-badges");
             const badge = (text, color) =>
@@ -331,12 +334,11 @@
                 remove.type = "button";
                 remove.disabled = reportBusy;
                 remove.addEventListener("click", async () => {
-                    const action = await askRemove(plugin.name, plugin.id === "api-server"
-                        ? "This is the API Server itself: this page will stop working." : "");
+                    const action = await askRemove(plugin.name, "");
                     if (action) runJob(`Remove ${plugin.name}`, `oc-plugin remove ${plugin.id}` +
                         (action === "remove" ? " (settings and data kept)" : ", with its settings and data"), { action, id: plugin.id });
                 });
-                actions.appendChild(remove);
+                if (!essential) actions.appendChild(remove);
             }
             if (actions.childNodes.length) card.appendChild(actions);
             grid.appendChild(card);
@@ -607,12 +609,18 @@
     ];
     let sbcData = null;
     let sbcFilter = "all";
+    // The plugins the others stand on, on the two machines: first in the lists, in this order (after the plugin manager), framed
+    // in blue, updated like the others, no Remove button. The others keep the order they come in, by name.
+    const ESSENTIAL = ["api-server", "opencreator-mdns", "oc-tunneled-mdns", "oc-tunneled-mode-monitor"];
+    const place = p => p.kind === "manager" ? -1 : ESSENTIAL.includes(p.id) ? ESSENTIAL.indexOf(p.id) : ESSENTIAL.length;
+    const essentialFirst = list => [...list].sort((a, b) => place(a) - place(b));
+
     let sbcBusy = false;
     let sbcMessage = "";
     let sbcDraft = "";
 
     function sbcCard(p) {
-        const card = el("article", "oc-pl-card" + (p.highlight ? " oc-pl-key" : ""));
+        const card = el("article", "oc-pl-card" + (p.highlight || ESSENTIAL.includes(p.id) ? " oc-pl-key" : ""));
         card.appendChild(el("h4", "", p.name || p.id));
 
         const badges = el("div", "oc-pl-badges");
@@ -694,9 +702,8 @@
                 add("Force Update", "oc-pl-button danger", () => runSbc(`Force update ${p.name}`,
                     `Discards the local changes to the tracked files of ${p.id}, then oc-plugin update. Untracked files (settings, data) are kept.`,
                     "force-update/" + encodeURIComponent(p.id)));
-            add("Remove", "oc-pl-button danger", async () => {
-                const action = await askRemove(p.name, p.id === "oc-tunneled-mode-monitor"
-                    ? "This is the Mode Monitor: its page and this list will stop working." : "");
+            if (!ESSENTIAL.includes(p.id)) add("Remove", "oc-pl-button danger", async () => {
+                const action = await askRemove(p.name, "");
                 if (action) runSbc(`Remove ${p.name}`, `oc-plugin remove ${p.id}` +
                     (action === "remove" ? " (settings and data kept)" : ", with its settings and data"),
                     `${action}/${encodeURIComponent(p.id)}`);
@@ -813,7 +820,7 @@
         block.appendChild(tiles);
         const grid = el("div", "oc-pl-grid");
         const test = SBC_FILTERS.find(item => item[0] === sbcFilter)[2];
-        sbcData.plugins.filter(test).forEach(p => grid.appendChild(sbcCard(p)));
+        essentialFirst(sbcData.plugins.filter(test)).forEach(p => grid.appendChild(sbcCard(p)));
         block.appendChild(grid);
     }
 
@@ -999,14 +1006,15 @@
 
                 button.disabled = true;
                 try {
-                    const response = await fetch(`/api/screen/${screen}`, {
+                    const response = await fetch("/api/cmd/oc-screen", {
                         method: "POST",
-                        cache: "no-store"
+                        cache: "no-store",
+                        body: screen
                     });
                     const result = await response.json();
 
                     if (!response.ok || !result.success) {
-                        throw new Error(result.error || `HTTP ${response.status}`);
+                        throw new Error((result.stderr || result.error || "").trim() || `HTTP ${response.status}`);
                     }
 
                     await refresh();

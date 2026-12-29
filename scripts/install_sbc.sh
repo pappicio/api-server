@@ -12,14 +12,24 @@ SBC_IP="$("$PYTHON" -I "$H" detect 2>/dev/null)" || {
 
 echo "[API Server] SBC found: $SBC_IP - checking the Mode Monitor plugin there."
 
-if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
-    echo "[API Server] SBC: everything is there and up to date, no SSH needed."
-    exit 0
-fi
+# The Mode Monitor may be starting again right now, for example because it is being updated at the same time: when it does not
+# answer, half a minute of patience before the password is asked. A clear "no" (not linked, a print...) does not wait.
+S="$PLUGIN_DIR/scripts/oc_setup.py"
+LINKED=0; WHY=""; N=0
+while :; do
+    if "$PYTHON" -I "$H" current "$SBC_IP" 2>/dev/null; then
+        echo "[API Server] SBC: everything is there and up to date, no SSH needed."
+        exit 0
+    fi
+    if WHY="$("$PYTHON" -I "$S" check "$SBC_IP" 2>&1)"; then LINKED=1; break; fi
+    case "$WHY" in *"urlopen error"*|*"timed out"*|*"reset"*|*"closed connection"*|*"HTTP Error 50"*|*"another installation"*) ;; *) break ;; esac
+    N=$((N + 1)); [ "$N" -le "${OC_SBC_TRIES:-15}" ] || break
+    [ "$N" != 1 ] || echo "[API Server] The Mode Monitor of the SBC does not answer now (is it being updated?): waiting for it..."
+    sleep 2
+done
 
 # Linked (oc-plugin link): the Mode Monitor there updates itself when asked, in both modes, without SSH
-S="$PLUGIN_DIR/scripts/oc_setup.py"
-if "$PYTHON" -I "$S" check "$SBC_IP" 2>/dev/null; then
+if [ "$LINKED" = 1 ]; then
     for id in oc-tunneled-mdns oc-tunneled-mode-monitor; do "$PYTHON" -I "$S" install "$id" || true; done
     for _ in 1 2 3 4 5 6 7 8; do            # it is starting again
         sleep 2
@@ -48,6 +58,7 @@ fi
 command -v ssh >/dev/null 2>&1 || { echo "[API Server] WARNING: ssh client missing, SBC not configured."; exit 1; }
 [ -r /dev/tty ] || { echo "[API Server] WARNING: no terminal for SSH password, SBC not configured. Run: sh $0"; exit 1; }
 
+[ -z "$WHY" ] || printf '%s\n' "[API Server] The SBC has to be updated over SSH ($(printf '%s' "$WHY" | tail -n 1))" >/dev/tty
 printf "SBC SSH user [pi]: " >/dev/tty; read -r U </dev/tty; U="${U:-pi}"
 printf "SBC SSH port [22]: " >/dev/tty; read -r P </dev/tty; P="${P:-22}"
 case "$P" in ''|*[!0-9]*) echo "[API Server] WARNING: invalid port."; exit 1;; esac
