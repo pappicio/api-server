@@ -252,7 +252,7 @@
 
         const grid = el("div", "oc-pl-grid");
         const test = FILTERS.find(item => item[0] === reportFilter)[2];
-        for (const plugin of report.plugins.filter(test)) {
+        for (const plugin of essentialFirst(report.plugins.filter(test))) {
             const essential = ESSENTIAL.includes(plugin.id);
             const card = el("article", "oc-pl-card" + (essential ? " oc-pl-key" : ""));
             const twin = twinOf(plugin);
@@ -607,8 +607,11 @@
     ];
     let sbcData = null;
     let sbcFilter = "all";
-    // The plugins the others stand on, on the two machines: framed in blue, updated like the others, no Remove button.
-    const ESSENTIAL = ["api-server", "opencreator-mdns", "oc-tunneled-mode-monitor", "oc-tunneled-mdns"];
+    // The plugins the others stand on, on the two machines: first in the lists, in this order (after the plugin manager), framed
+    // in blue, updated like the others, no Remove button. The others keep the order they come in, by name.
+    const ESSENTIAL = ["api-server", "opencreator-mdns", "oc-tunneled-mdns", "oc-tunneled-mode-monitor"];
+    const place = p => p.kind === "manager" ? -1 : ESSENTIAL.includes(p.id) ? ESSENTIAL.indexOf(p.id) : ESSENTIAL.length;
+    const essentialFirst = list => [...list].sort((a, b) => place(a) - place(b));
 
     let sbcBusy = false;
     let sbcMessage = "";
@@ -815,7 +818,7 @@
         block.appendChild(tiles);
         const grid = el("div", "oc-pl-grid");
         const test = SBC_FILTERS.find(item => item[0] === sbcFilter)[2];
-        sbcData.plugins.filter(test).forEach(p => grid.appendChild(sbcCard(p)));
+        essentialFirst(sbcData.plugins.filter(test)).forEach(p => grid.appendChild(sbcCard(p)));
         block.appendChild(grid);
     }
 
