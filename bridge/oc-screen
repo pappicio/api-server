@@ -31,6 +31,8 @@ LAST="$TMP/.oc-screen.last"
 MR=7125
 PROC_LOOPS=5
 SELF="$0"
+# The screen started from here keeps this folder: in the one of the API Server its RAM would count as the API Server's
+cd /
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 last() { log "$*"; echo "$*" > "$LAST"; }
