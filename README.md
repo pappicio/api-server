@@ -571,6 +571,7 @@ Installati da questo plugin, per scrivere nei config della Creator in tunneled, 
 | `oc-screen` (1.31.0) | `oc-tunneled-display-manager`, le macro `SCREEN_`, i bottoni della dashboard | cambia schermo con `oc-switchscreen` (mai durante una stampa), l'indirizzo di Moonraker nel config dello schermo, e le macro in `config/api-server/oc-tunneled-display-manager.cfg`. Niente resta in memoria |
 | `oc-midi-play` (1.32.0) | `oc-tunneled-midi` | niente: in tunneled suona un file MIDI sul buzzer, preso dall'SBC che lo chiede, e finisce col brano. In C: sorgente `native/midi/oc_midi_play.c`, col comando per compilarlo in testa |
 | `oc-midi-files` (1.32.0) | `oc-tunneled-midi` | i brani in `config/midi/` e le macro in `config/api-server/oc-tunneled-midi.cfg`, anche in SoC. Le macro le scrive lui dalla lista dei brani |
+| `oc-config` (1.33.0) | `oc-tunneled-cfg-sync` | i `.cfg` di `klipper/config` scelti e confermati nella sua pagina, coi backup in `config/oc-cfg-sync-backup/`, anche in SoC. Cancella solo quelli e i `.conflict`, `.mine`, `.before-save-fix`. Mai attraverso un link |
 
 Variabili passate allo script: `OC_BRIDGE_PEER` (IP chiamante), `OC_BRIDGE_DIR`.
 `POST /api/pitemp` resta per compatibilita' e scrive anche la chiave `sbc_temp`.
