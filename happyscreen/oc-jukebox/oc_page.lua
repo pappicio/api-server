@@ -38,25 +38,37 @@ return function(plugin)
     end
   end
 
+  -- A button that waits for its second tap says so itself: the line at the top may be out of sight.
+  local function forget()
+    local row = first
+    first = nil
+    if row and row.kind == "button" then
+      row.widget:set("text", row.value or row.text)
+    end
+  end
+
   local function tapped(row, value)
     if row.kind == "switch" or row.kind == "slider" then
       row.value = value
     end
     if row.confirm and first ~= row and not (row.kind == "switch" and value) then
+      forget()
       first = row
       if row.kind == "switch" then
         show(row, true)
+      else
+        row.widget:set("text", "Tap again to confirm")
       end
       say(row.confirm, "warning")
       after(CONFIRM, function()
         if first == row then
-          first = nil
+          forget()
           ask("state")
         end
       end)
       return
     end
-    first = nil
+    forget()
     say(row.text .. "...", "accent")
     ask("tap", {id = row.id, value = value})
   end
@@ -164,7 +176,7 @@ return function(plugin)
 
   ui.tile {id = plugin.agent, title = plugin.name, icon = plugin.icon, colour = plugin.colour, page = page}
   page:set {
-    on_open = function() open = true; first = nil; ask("state", {opened = true}) end,
+    on_open = function() open = true; forget(); ask("state", {opened = true}) end,
     on_close = function() open = false end,
   }
   -- only while it is open
