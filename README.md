@@ -48,7 +48,7 @@ The integration consists of two independent components.
 
 Repository for the companion component:
 
-https://github.com/pappicio/Raspberry-C5-klipper_mode_monitor
+https://github.com/pappicio/oc-tunneled-mode-monitor
 
 Both components are needed for the complete Creator 5 / remote host integration. However, the API Server does not require the remote component to provide its local functionality.
 
@@ -67,7 +67,6 @@ Only features requiring the remote host are unavailable or skipped. Remote conne
 ## Requirements
 
 - FlashForge Creator 5 running OpenCreator.
-- Script Runner installed and working on the Creator 5.
 - Python available at `/usr/data/python-hf/bin/python3`.
 - Moonraker available locally on port `7125`.
 
@@ -91,7 +90,7 @@ The plugin includes:
 
 The installer checks the required Creator 5 dependencies, installs the API Server files and configures the optional remote host integration.
 
-Script Runner is required to execute the API Server in the Creator 5 runtime.
+Nothing else is needed to run it: `oc-plugin` starts the API Server at boot, as a service, and starts it again if it stops. Script Runner is no longer used.
 
 A remote host is not mandatory for installation or local operation.
 
@@ -217,11 +216,16 @@ The catalog is the copy `oc-plugin` keeps in `/usr/data/opencreator/plugins/.cat
 
 Check for updates uses `git ls-remote` (no GitHub API, no rate limit), also for plugins installed from a URL that are not in the catalog.
 
-## Script Runner
+## Service
 
-Script Runner executes the API Server script in the Creator 5 runtime.
+`oc-plugin` runs the API Server as a service (`scripts/api-server.sh`). State and log, over SSH on the printer:
 
-The runtime script is installed at:
+```sh
+oc-plugin status
+oc-plugin logs api-server
+```
+
+The program is at:
 
 ```text
 /usr/data/opencreator/plugins/api-server/native/build/api-server-native-mipsel
@@ -431,7 +435,7 @@ The updater:
 
 - Updates the API Server source files.
 - Preserves the existing runtime configuration.
-- Restarts Script Runner as required.
+- Restarts the API Server.
 
 The updater does not manage personal Klipper configuration, navigation files or user-defined macros.
 
@@ -441,7 +445,7 @@ Use the OpenCreator Plugin Manager to remove the API Server.
 
 The uninstaller removes the plugin-managed API Server files and runtime integration.
 
-It does not remove Script Runner or modify unrelated user configuration.
+It does not modify unrelated user configuration.
 
 The following configuration is preserved:
 
@@ -455,9 +459,14 @@ Personal Klipper configuration, macros and navigation entries are not managed by
 
 ### Dashboard is not responding
 
-Check that Script Runner is installed and running.
+Check that it is running, and start it again if it is not:
 
-Confirm that the runtime script exists:
+```sh
+oc-plugin status
+oc-plugin restart api-server
+```
+
+Confirm that the program exists:
 
 ```text
 /usr/data/opencreator/plugins/api-server/native/build/api-server-native-mipsel
