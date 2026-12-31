@@ -31,6 +31,8 @@ int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status)
 /* auth.c: SSH account of the Creator. NULL if right, else the error */
 const char *oc_check_login(const char *user, const char *password);
 int oc_network_allowed(const char *address);
+/* names.c: answers for opencreatorsoc.local while the tick "local-names" is on */
+void oc_names_start(void);
 int oc_networks_get(const char *peer, char **json, size_t *len);
 int oc_networks_set(const char *body, const char *peer, char **json, size_t *len, int *status);
 int oc_job_field(const char *body, const char *key, char *out, size_t cap);

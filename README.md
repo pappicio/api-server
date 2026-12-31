@@ -583,6 +583,15 @@ This server answers only to the network where the printer is; to anyone else it 
 
 Whoever is on an allowed network can do everything the page does. Do not open the port 8765 on the router.
 
+## Names instead of addresses (1.37.0)
+
+Dashboard, **Infos**, **Try opencreatorsoc.local and opencreatorsbc.local instead of the IP addresses**. Off by default. It is one setting for both machines: changed on one page, it is on the other in a few seconds; if the other machine is off, when it is back (the last change wins).
+
+- On: API Server answers for `opencreatorsoc.local` and Mode Monitor for `opencreatorsbc.local`, with the address of the moment. The mDNS plugins and Avahi are not needed. They are the names of the machines: every page works with its own port, for example `http://opencreatorsbc.local:8888`.
+- The buttons of the Dashboards use a name only if the device you are on finds it, else the IP. The Mainsail menu uses the names for everybody.
+- Off: nothing answers, and every link is by IP. The plugins find each other by IP in both cases.
+- The names stay in the local network: over a VPN or from another VLAN use the IP. With two printers on the same network, turn it on for one only.
+
 ## Between the two machines (1.36.0)
 
 - **Address**: from OpenCreator's link (`<plugins>/.link.json`), else mDNS if it is there, else the saved one. No names needed; links in the pages and in the Mainsail menu are by IP and follow it.

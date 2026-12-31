@@ -16,7 +16,7 @@ mkdir -p "$ROOT/build"
     "$ROOT/src/moonraker.c" "$ROOT/src/sync.c" "$ROOT/src/dashboard.c" \
     "$ROOT/src/plugins.c" "$ROOT/src/jobs.c" "$ROOT/src/inject.c" "$ROOT/src/bridge.c" \
     "$ROOT/src/commands.c" "$ROOT/src/auth.c" "$ROOT/src/setup.c" "$ROOT/src/machine.c" \
-    "$ROOT/src/happypage.c" "$ROOT/src/happyscreen.c" "$ROOT/src/json.c" "$ROOT/src/util.c" -o "$OUTPUT" -lcrypt -lm
+    "$ROOT/src/happypage.c" "$ROOT/src/happyscreen.c" "$ROOT/src/names.c" "$ROOT/src/json.c" "$ROOT/src/util.c" -o "$OUTPUT" -lcrypt -lm
 "$FILE" "$OUTPUT"
     HEADER=$("$READELF" -h "$OUTPUT")
     printf '%s\n' "$HEADER" | grep -q 'Class:.*ELF32'

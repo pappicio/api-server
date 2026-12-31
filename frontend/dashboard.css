@@ -584,3 +584,8 @@ a.oc-pl-button { text-decoration: none; }
 
 .oc-no-sbc { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
 .oc-no-sbc small { color: #94a3b8; }
+
+/* the tick of the local names: a line of its own, with what this device found */
+.oc-names-row { padding: 8px 0; }
+.oc-names-row label { cursor: pointer; }
+.oc-names-row small { display: block; margin-top: 4px; opacity: .75; }
