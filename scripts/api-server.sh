@@ -12,4 +12,7 @@ SCREEN=/usr/data/opencreator/bridge/cmd/oc-screen
       ip -4 route get 192.0.2.1 >/dev/null 2>&1 && break; sleep 10
   done
   /usr/data/python-hf/bin/python3 -I "$SCRIPT_DIR/oc_navi.py" refresh ) </dev/null 2>&1 &
+# some routers lose an answer when the IPv4 and the IPv6 of a site are asked together ("Could not resolve host"): one at a time,
+# here and in what the buttons Install and Update start
+export RES_OPTIONS="${RES_OPTIONS:-single-request-reopen timeout:2 attempts:5}"
 exec "$NATIVE"
