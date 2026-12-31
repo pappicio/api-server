@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "api.h"
+#include "oc_peer.h"
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
@@ -28,12 +29,13 @@
 typedef struct { char *data; size_t len; int status; } http_result;
 static int read_local(const char *path,char **data,size_t *len,size_t max);
 static int config_remote_host(char *out,size_t cap);
+static void keep_address(const char *ip);
 static const char *base_dir(void) { const char *p=getenv("OC_API_BASE_DIR"); return p&&*p?p:"/usr/data/opencreator"; }
-static const char *remote_host(void) { const char *p=getenv("OC_RADXA_HOST"); static char configured[256]; char resolved[INET_ADDRSTRLEN]; if(p&&*p)return p; if(oc_resolve_ipv4_host("opencreatorsbc.local",resolved,sizeof(resolved))==0)return "opencreatorsbc.local"; if(config_remote_host(configured,sizeof(configured))==0)return configured; return ""; }
+static const char *remote_host(void) { const char *p=getenv("OC_RADXA_HOST"); static char configured[256]; char resolved[INET_ADDRSTRLEN]; if(p&&*p)return p; { static char linked[INET_ADDRSTRLEN]; if(oc_peer_linked(resolved,sizeof(resolved))==0){ if(strcmp(linked,resolved)){ strcpy(linked,resolved); keep_address(resolved); } return linked; } } if(oc_resolve_ipv4_host("opencreatorsbc.local",resolved,sizeof(resolved))==0)return "opencreatorsbc.local"; if(config_remote_host(configured,sizeof(configured))==0)return configured; return ""; }
 static const char *nozzle_path(void) { const char *p=getenv("OC_API_NOZZLE_FILE"); if(p&&*p)return p; static char b[512]; snprintf(b,sizeof(b),"%s/klipper/config/c5_misc_variables.cfg",base_dir()); return b; }
 static const char *tool_path(void) { const char *p=getenv("OC_API_TOOLCHANGES_FILE"); if(p&&*p)return p; static char b[512]; snprintf(b,sizeof(b),"%s/klipper/config/toolchanges.txt",base_dir()); return b; }
 static int avahi_resolve_ipv4(const char *host,char *ip,size_t cap){int pfd[2];pid_t pid;char output[512];size_t used=0;int status=0;if(pipe(pfd))return -1;pid=fork();if(pid<0){close(pfd[0]);close(pfd[1]);return -1;}if(pid==0){dup2(pfd[1],STDOUT_FILENO);close(pfd[0]);close(pfd[1]);const char *resolver=getenv("OC_AVAHI_RESOLVER");if(!resolver||!*resolver)resolver="/opt/bin/avahi-resolve-host-name";execl(resolver,resolver,"-4",host,(char*)NULL);_exit(127);}close(pfd[1]);while(used+1<sizeof(output)){struct pollfd waitfd={pfd[0],POLLIN,0};int ready=poll(&waitfd,1,3000);if(ready==0){kill(pid,SIGKILL);break;}if(ready<0){if(errno==EINTR)continue;kill(pid,SIGKILL);break;}ssize_t n=read(pfd[0],output+used,sizeof(output)-used-1);if(n<=0)break;used+=(size_t)n;}close(pfd[0]);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(!WIFEXITED(status)||WEXITSTATUS(status)!=0||!used)return -1;output[used]=0;char *save=NULL;char *name=strtok_r(output," \t\r\n",&save);char *p=strtok_r(NULL," \t\r\n",&save);(void)name;if(!p)return -1;struct in_addr a;if(inet_pton(AF_INET,p,&a)!=1||snprintf(ip,cap,"%s",p)>=(int)cap)return -1;return 0;}
-int oc_resolve_ipv4_host(const char *host,char *ip,size_t cap){struct in_addr a;static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;static char cached_host[256],cached_ip[INET_ADDRSTRLEN];static time_t cached_at=0;static int cached_result=-1;if(!host||!*host||!ip||cap<16||strlen(host)>=sizeof(cached_host))return -1;if(inet_pton(AF_INET,host,&a)==1){snprintf(ip,cap,"%s",host);return 0;}time_t now=time(NULL);pthread_mutex_lock(&lock);if(!strcmp(host,cached_host)&&now-cached_at<(cached_result==0?30:3)){int rc=cached_result;if(rc==0)snprintf(ip,cap,"%s",cached_ip);pthread_mutex_unlock(&lock);return rc;}pthread_mutex_unlock(&lock);char resolved[INET_ADDRSTRLEN];int rc=avahi_resolve_ipv4(host,resolved,sizeof(resolved));if(rc!=0){struct addrinfo hints,*res=NULL;memset(&hints,0,sizeof(hints));hints.ai_family=AF_INET;hints.ai_socktype=SOCK_STREAM;if(getaddrinfo(host,NULL,&hints,&res)==0){struct sockaddr_in *sa=(struct sockaddr_in*)res->ai_addr;rc=inet_ntop(AF_INET,&sa->sin_addr,resolved,sizeof(resolved))?0:-1;freeaddrinfo(res);}}pthread_mutex_lock(&lock);snprintf(cached_host,sizeof(cached_host),"%s",host);cached_at=now;cached_result=rc;if(rc==0)snprintf(cached_ip,sizeof(cached_ip),"%s",resolved);if(rc==0)snprintf(ip,cap,"%s",resolved);pthread_mutex_unlock(&lock);return rc;}
+int oc_resolve_ipv4_host(const char *host,char *ip,size_t cap){struct in_addr a;static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;static char cached_host[256],cached_ip[INET_ADDRSTRLEN];static time_t cached_at=0;static int cached_result=-1;if(!host||!*host||!ip||cap<16||strlen(host)>=sizeof(cached_host))return -1;if(inet_pton(AF_INET,host,&a)==1){snprintf(ip,cap,"%s",host);return 0;}if(oc_peer_known(host,ip,cap)==0)return 0;time_t now=time(NULL);pthread_mutex_lock(&lock);if(!strcmp(host,cached_host)&&now-cached_at<(cached_result==0?30:3)){int rc=cached_result;if(rc==0)snprintf(ip,cap,"%s",cached_ip);pthread_mutex_unlock(&lock);return rc;}pthread_mutex_unlock(&lock);char resolved[INET_ADDRSTRLEN];int rc=avahi_resolve_ipv4(host,resolved,sizeof(resolved));if(rc!=0){struct addrinfo hints,*res=NULL;memset(&hints,0,sizeof(hints));hints.ai_family=AF_INET;hints.ai_socktype=SOCK_STREAM;if(getaddrinfo(host,NULL,&hints,&res)==0){struct sockaddr_in *sa=(struct sockaddr_in*)res->ai_addr;rc=inet_ntop(AF_INET,&sa->sin_addr,resolved,sizeof(resolved))?0:-1;freeaddrinfo(res);}}pthread_mutex_lock(&lock);snprintf(cached_host,sizeof(cached_host),"%s",host);cached_at=now;cached_result=rc;if(rc==0)snprintf(cached_ip,sizeof(cached_ip),"%s",resolved);if(rc==0)snprintf(ip,cap,"%s",resolved);pthread_mutex_unlock(&lock);return rc;}
 static int config_remote_host(char *out,size_t cap){char path[512],*d=NULL;size_t n=0;snprintf(path,sizeof(path),"%s/api-server.json",base_dir());if(read_local(path,&d,&n,65536))return -1;char *p=strstr(d,"\"remote_host\"");if(!p||(p=strchr(p,':'))==NULL){free(d);return -1;}p++;while(isspace((unsigned char)*p))p++;if(*p!='\"'){free(d);return -1;}p++;char *e=strchr(p,'\"');if(!e||(size_t)(e-p)>=cap){free(d);return -1;}memcpy(out,p,(size_t)(e-p));out[e-p]=0;free(d);return *out?0:-1;}
 int oc_get_remote_host(char *out,size_t cap){const char *p=remote_host();if(!out||cap<2||!p||!*p||strlen(p)>=cap)return -1;strcpy(out,p);return 0;}
 static int connect_remote(int timeout_seconds) {
@@ -45,10 +47,10 @@ static int connect_remote(int timeout_seconds) {
     for(it=res;it;it=it->ai_next){fd=socket(it->ai_family,it->ai_socktype,it->ai_protocol);if(fd<0)continue;struct timeval tv={timeout_seconds,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));if(connect(fd,it->ai_addr,it->ai_addrlen)==0)break;close(fd);fd=-1;}freeaddrinfo(res);return fd;
 }
 static int write_all(int fd,const char *data,size_t len){size_t off=0;while(off<len){ssize_t n=write(fd,data+off,len-off);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;off+=(size_t)n;}return 0;}
-static int http_call_ex(const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,int timeout,http_result *out) {
-    int fd=connect_remote(timeout); char head[1024],buf[8192]; size_t used=0; ssize_t n; int h;
+static int http_on(int fd,const char *host,const char *port,const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,http_result *out) {
+    char head[1024],buf[8192]; size_t used=0; ssize_t n; int h;
     if(fd<0)return -1;
-    h=snprintf(head,sizeof(head),"%s %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\nCache-Control: no-cache\r\n%s%s%s%sContent-Length: %lu\r\n\r\n",method,path,remote_host(),(getenv("OC_RADXA_PORT")&&*getenv("OC_RADXA_PORT"))?getenv("OC_RADXA_PORT"):"8765",ctype?"Content-Type: ":"",ctype?ctype:"",ctype?"\r\n":"",extra?extra:"",(unsigned long)bodylen);
+    h=snprintf(head,sizeof(head),"%s %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\nCache-Control: no-cache\r\n%s%s%s%sContent-Length: %lu\r\n\r\n",method,path,host,port,ctype?"Content-Type: ":"",ctype?ctype:"",ctype?"\r\n":"",extra?extra:"",(unsigned long)bodylen);
     if(h<0||(size_t)h>=sizeof(head)||write_all(fd,head,(size_t)h)!=0){close(fd);return -1;}
     if(bodylen&&write_all(fd,body,bodylen)!=0){close(fd);return -1;}
     out->data=malloc(HTTP_LIMIT+1); if(!out->data){close(fd);return -1;}
@@ -58,14 +60,40 @@ static int http_call_ex(const char *method,const char *path,const char *ctype,co
     char *sep=strstr(out->data,"\r\n\r\n"); if(!sep){free(out->data);out->data=NULL;return -1;}
     size_t off=(size_t)(sep+4-out->data); memmove(out->data,out->data+off,used-off);out->len=used-off;out->data[out->len]='\0';return 0;
 }
-static int http_call(const char *method,const char *path,const char *ctype,const char *body,size_t bodylen,http_result *out){return http_call_ex(method,path,ctype,NULL,body,bodylen,10,out);}
-/* bridge: richiesta verso l'SBC (nome risolto in IP, cache 30 s in oc_resolve_ipv4_host) */
+static int http_call_ex(const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,int timeout,http_result *out){const char *port=getenv("OC_RADXA_PORT");return http_on(connect_remote(timeout),remote_host(),port&&*port?port:"8765",method,path,ctype,extra,body,bodylen,out);}
+/* What changes something on the SBC goes through OpenCreator's link, which signs it: its service on this machine passes it on to the
+   Mode Monitor. -1: not passed on (no link, or an older Mode Monitor), and then it goes directly as before. These requests can be repeated. */
+static int link_call(const char *method,const char *path,const char *ctype,const char *body,size_t bodylen,http_result *out){
+    char ip[INET_ADDRSTRLEN],full[300];const char *port=getenv("OC_LINK_PORT");struct sockaddr_in to;struct timeval tv={45,0};int fd;
+    if(oc_peer_linked(ip,sizeof(ip)))return -1;
+    if(!port||!*port)port="7135";
+    if(snprintf(full,sizeof(full),"/peer/plugin/oc-tunneled-mode-monitor%s",path)>=(int)sizeof(full))return -1;
+    if((fd=socket(AF_INET,SOCK_STREAM,0))<0)return -1;
+    setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
+    memset(&to,0,sizeof(to));to.sin_family=AF_INET;to.sin_port=htons((unsigned short)atoi(port));to.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    if(connect(fd,(struct sockaddr*)&to,sizeof(to))){close(fd);return -1;}
+    if(http_on(fd,"127.0.0.1",port,method,full,ctype,NULL,body,bodylen,out))return -1;
+    if(out->status==403||out->status==404||out->status==502){free(out->data);out->data=NULL;return -1;}
+    return 0;
+}
+static int http_call(const char *method,const char *path,const char *ctype,const char *body,size_t bodylen,http_result *out){if(strcmp(method,"GET")&&link_call(method,path,ctype,body,bodylen,out)==0)return 0;return http_call_ex(method,path,ctype,NULL,body,bodylen,10,out);}
+/* bridge: richiesta verso l'SBC (indirizzo dal link, altrimenti nome risolto in IP con cache 30 s) */
 int oc_remote_request(const char *method,const char *path,const char *ctype,const char *extra,const char *body,size_t bodylen,int timeout,char **data,size_t *len,int *status){http_result r={0};if(http_call_ex(method,path,ctype,extra,body,bodylen,timeout,&r)!=0)return -1;*data=r.data;*len=r.len;*status=r.status;return 0;}
 static int read_local(const char *path,char **data,size_t *len,size_t max){FILE*f=fopen(path,"rb");long z;if(!f)return -1;if(fseek(f,0,SEEK_END)||(z=ftell(f))<0||(size_t)z>max||fseek(f,0,SEEK_SET)){fclose(f);return -1;}*data=malloc((size_t)z+1);if(!*data){fclose(f);return -1;}*len=fread(*data,1,(size_t)z,f);fclose(f);(*data)[*len]=0;if(*len!=(size_t)z){free(*data);*data=NULL;return -1;}return 0;}
 static int valid_tool(const char *s,size_t n){char *copy=malloc(n+1);unsigned long long v[5]={0},sum=0;int seen[5]={0};size_t pos=0;if(!copy)return 0;memcpy(copy,s,n);copy[n]=0;while(pos<n){size_t end=pos;while(end<n&&copy[end]!='\n')end++;size_t z=end-pos;if(z&&copy[pos+z-1]=='\r')z--;if(!z){free(copy);return 0;}char line[128],key[16],num[32],extra;int k=-1;if(z>=sizeof(line)){free(copy);return 0;}memcpy(line,copy+pos,z);line[z]=0;for(int i=0;i<5;i++){static const char*names[]={"Total","T0","T1","T2","T3"};if(sscanf(line," %15[^:]: %31[0-9] %c",key,num,&extra)==2&&!strcmp(key,names[i])){k=i;break;}}if(k<0||seen[k]++){free(copy);return 0;}errno=0;v[k]=strtoull(num,NULL,10);if(errno){free(copy);return 0;}pos=end<n?end+1:end;}free(copy);for(int i=1;i<5;i++){if(v[i]>ULLONG_MAX-sum)return 0;sum+=v[i];}return seen[0]&&seen[1]&&seen[2]&&seen[3]&&seen[4]&&v[0]==sum;}
 static void fsync_parent(const char *path){char dir[600];const char*slash;size_t n;int fd;slash=strrchr(path,'/');if(!slash)return;n=(size_t)(slash-path);if(n==0)n=1;if(n>=sizeof(dir))return;memcpy(dir,path,n);dir[n]=0;fd=open(dir,O_RDONLY);if(fd>=0){(void)fsync(fd);close(fd);}}
 static int atomic_replace(const char *path,const char *data,size_t len,int backup){struct stat st;char tmp[600],bak[600];int fd; if(stat(path,&st))return -1;if(snprintf(tmp,sizeof(tmp),"%s.oc-sync-XXXXXX",path)>=(int)sizeof(tmp))return -1;if(backup){if(snprintf(bak,sizeof(bak),"%s.bak",path)>=(int)sizeof(bak))return -1;int in=open(path,O_RDONLY),out=open(bak,O_WRONLY|O_CREAT|O_TRUNC,0600);if(in<0||out<0){if(in>=0)close(in);if(out>=0)close(out);return -1;}char b[8192];ssize_t n;while((n=read(in,b,sizeof(b)))>0)if(write(out,b,(size_t)n)!=n){close(in);close(out);return -1;}fsync(out);close(in);close(out);struct stat bs;if(!stat(path,&bs)){chmod(bak,bs.st_mode&07777);}}
 fd=mkstemp(tmp);if(fd<0)return -1;if(fchown(fd,st.st_uid,st.st_gid)||fchmod(fd,st.st_mode&07777)){close(fd);unlink(tmp);return -1;}size_t off=0;while(off<len){ssize_t n=write(fd,data+off,len-off);if(n<=0){close(fd);unlink(tmp);return -1;}off+=(size_t)n;}int failed=fsync(fd);if(close(fd))failed=1;if(failed||rename(tmp,path)){unlink(tmp);return -1;}fsync_parent(path);return 0;}
+/* the address that the link knows, in api-server.json too: other plugins read it there. Not while the old mDNS plugin writes a name there. */
+static void keep_address(const char *ip){char path[512],mdns[600],now[256],*d=NULL,*p,*e,*out;const char *plugins=getenv("OC_API_PLUGIN_DIR");size_t n=0,a,z;
+    snprintf(mdns,sizeof(mdns),"%s/opencreator-mdns/opencreator-plugin.json",plugins&&*plugins?plugins:"/usr/data/opencreator/plugins");
+    if(!access(mdns,F_OK))return;
+    snprintf(path,sizeof(path),"%s/api-server.json",base_dir());
+    if((config_remote_host(now,sizeof(now))==0&&!strcmp(now,ip))||read_local(path,&d,&n,65536))return;
+    if((p=strstr(d,"\"remote_host\""))&&(p=strchr(p,':'))&&(p=strchr(p,'\"'))&&(e=strchr(p+1,'\"'))&&(out=malloc(n+32))){
+        a=(size_t)(p+1-d);z=strlen(ip);memcpy(out,d,a);memcpy(out+a,ip,z);memcpy(out+a+z,e,n-(size_t)(e-d));
+        (void)atomic_replace(path,out,a+z+n-(size_t)(e-d),0);free(out);}
+    free(d);}
 static int nozzle_extract(const char *data,size_t len,unsigned long long v[4]){char *c=malloc(len+1),*save=NULL,*line;int found[4]={0};if(!c)return -1;memcpy(c,data,len);c[len]=0;
     if (strchr(c,'{')) { int ok=1; for(int i=0;i<4;i++){char key[64],pattern[80];snprintf(key,sizeof(key),"nozzle_seconds_t%d",i);snprintf(pattern,sizeof(pattern),"\"%s\"",key);char *p=strstr(c,pattern);if(!p){ok=0;break;}p=strchr(p,':');if(!p){ok=0;break;}p++;while(isspace((unsigned char)*p))p++;if(!isdigit((unsigned char)*p)){ok=0;break;}char *endptr;errno=0;v[i]=strtoull(p,&endptr,10);if(errno){ok=0;break;}while(isspace((unsigned char)*endptr))endptr++;if(*endptr&&*endptr!=','&&*endptr!='}'){ok=0;break;}}if(ok){free(c);return 0;}memset(found,0,sizeof(found));}
     line=strtok_r(c,"\n",&save);while(line){char key[64];

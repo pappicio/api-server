@@ -45,13 +45,11 @@
         parent.appendChild(line);
     };
 
-    const addressRow = (parent, kind, hostname, ip, online) => {
+    const addressRow = (parent, kind, ip, online) => {
         const line = el("div", "oc-row");
         line.dataset.host = kind;
         const label = el("span", "oc-label");
-        label.appendChild(document.createTextNode(`${kind} name: `));
-        label.appendChild(el("span", "oc-good", hostname));
-        label.appendChild(document.createTextNode(" - IP:"));
+        label.appendChild(document.createTextNode(`${kind} IP:`));
         line.appendChild(label);
         line.appendChild(el("span", `oc-value oc-${online ? "good" : "bad"}`, ip || "Unavailable"));
         parent.appendChild(line);
@@ -59,10 +57,9 @@
 
     const addressRows = (parent, data) => {
         const network = data.network || {};
-        addressRow(parent, "SBC", network.radxa_hostname || "opencreatorsbc.local",
-            network.radxa_ip, !!data.external_host?.reachable);
-        addressRow(parent, "SOC", network.creator_hostname || "opencreatorsoc.local",
-            network.creator_ip, !!network.creator_ip);
+        keepAddresses(data);
+        addressRow(parent, "SBC", network.radxa_ip, !!data.external_host?.reachable);
+        addressRow(parent, "SOC", network.creator_ip, !!network.creator_ip);
     };
 
     // Updates only the address and print state rows, without redrawing the page.
@@ -92,10 +89,21 @@
             : state;
     };
 
+    const MINE = "opencreatorsoc.local";
+    // The names in the links of the plugins are only labels: the browser gets the address, no mDNS needed.
+    const addresses = {};
+    const keepAddresses = data => {
+        const n = data?.network || {};
+        if (n.creator_ip) addresses["opencreatorsoc.local"] = n.creator_ip;
+        if (n.radxa_ip) addresses["opencreatorsbc.local"] = n.radxa_ip;
+    };
+    const byIp = link => String(link || "").replace(/^(https?:\/\/)(opencreators(?:oc|bc)\.local)(?=[:/]|$)/i,
+        (all, scheme, name) => scheme + (addresses[name.toLowerCase()] || (name.toLowerCase() === MINE ? location.hostname : name)));
+
     // In tunneled mode Klipper runs on the other side: link to its Mainsail.
     const showRemote = (info, data) => {
         if (data.soc?.mode !== "tunneled") return;
-        const host = data.network?.radxa_hostname || "opencreatorsbc.local";
+        const host = data.network?.radxa_ip || "opencreatorsbc.local";
         for (const line of info.querySelectorAll("[data-remote] .oc-value")) {
             const link = el("a", "", "On SBC ↗");
             link.href = `${window.location.protocol}//${host}/`;
@@ -144,7 +152,7 @@
         const seen = new Set();
         const buttons = [];
         const add = (item, sbc) => {
-            const link = item.open_link || "";
+            const link = byIp(item.open_link);
             if (!/^https?:\/\//i.test(link) || seen.has(link)) return;
             seen.add(link);
             const button = el("a", sbc ? "oc-plugin-link oc-plugin-link-sbc" : "oc-plugin-link", item.name || item.id);
@@ -325,7 +333,7 @@
                     card.appendChild(el("p", "oc-pl-warning", `${sv.name}: ${sv.detail}`));
             }
             const actions = el("div", "oc-pl-actions");
-            const link = plugin.open_link || (twin && twin.open_link) || "";
+            const link = byIp(plugin.open_link || (twin && twin.open_link));
             if (/^https?:\/\//i.test(link)) {
                 const open = el("a", "oc-pl-button primary oc-pl-open", "Open");
                 open.href = link;
@@ -641,7 +649,7 @@
     let sbcFilter = "all";
     // The plugins the others stand on, on the two machines: first in the lists, in this order (after the plugin manager), framed
     // in blue, updated like the others, no Remove button. The others keep the order they come in, by name.
-    const ESSENTIAL = ["api-server", "opencreator-mdns", "oc-tunneled-mdns", "oc-tunneled-mode-monitor"];
+    const ESSENTIAL = ["api-server", "oc-tunneled-mode-monitor"];
     const place = p => p.kind === "manager" ? -1 : ESSENTIAL.includes(p.id) ? ESSENTIAL.indexOf(p.id) : ESSENTIAL.length;
     const essentialFirst = list => [...list].sort((a, b) => place(a) - place(b));
 
@@ -708,7 +716,7 @@
         const actions = el("div", "oc-pl-actions");
         if (/^https?:\/\//i.test(p.open_link || "")) {
             const open = el("a", "oc-pl-button primary oc-pl-open", "Open");
-            open.href = p.open_link;
+            open.href = byIp(p.open_link);
             open.target = "_blank";
             open.rel = "noopener noreferrer";
             actions.appendChild(open);
@@ -1433,6 +1441,7 @@
     }
 
     function render(data, pluginData, syncData) {
+        keepAddresses(data);
         const content = document.getElementById("oc-dashboard-content");
         content.replaceChildren();
 

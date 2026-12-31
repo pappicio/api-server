@@ -3,22 +3,10 @@
 set -eu
 
 OC_PEER_OUT="$(mktemp 2>/dev/null || echo "/tmp/oc-peer.$$")"; OC_PEER_KEEP=1; export OC_PEER_OUT OC_PEER_KEEP    # its answers, for the SBC steps below
-# Other side (SoC / SBC), mDNS, API Server and Mode Monitor: asks, and installs only what is missing. Never fatal.
+# Other side (SoC / SBC), API Server and Mode Monitor: asks, and installs only what is missing. Never fatal.
 sh "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/oc-peer.sh" soc "${1:-}" || true
 
-# opencreator-mdns provides opencreatorsoc.local / opencreatorsbc.local.
-# New install: required. Update of an installed plugin: only a warning.
 PLUGINS_DIR="$(dirname -- "${OC_PLUGIN_DIR:-/usr/data/opencreator/plugins/this}")"
-if [ ! -f "$PLUGINS_DIR/opencreator-mdns/opencreator-plugin.json" ]; then
-    if [ "${1:-}" = "--update" ]; then
-        echo "WARNING: opencreator-mdns is not installed. Install it with:"
-        echo "  oc-plugin install https://github.com/pappicio/opencreator-mdns"
-    else
-        echo "ERROR: opencreator-mdns is required. Install it first, then retry:"
-        echo "  oc-plugin install https://github.com/pappicio/opencreator-mdns"
-        exit 1
-    fi
-fi
 
 # oc-wireguard before 0.6.4 wrote the IP in its own manifest: git saw a local change, and "oc-plugin update" stopped
 # there, before the plugins that follow. This plugin is updated first: put that file back.
@@ -117,7 +105,7 @@ fi
 # Ask for initial settings only during a fresh interactive installation.
 if [ "$UPDATE_MODE" -eq 0 ] && [ -z "$REMOTE_HOST" ]; then
     if ( : </dev/tty ) 2>/dev/null; then
-        printf "[API Server] Remote Host name or IPv4 (e.g. opencreatorsbc.local; leave empty for local-only mode): " > /dev/tty
+        printf "[API Server] IP address of the SBC (leave empty for local-only mode): " > /dev/tty
         read -r REMOTE_HOST < /dev/tty || REMOTE_HOST=""
     else
         echo "[API Server] No terminal available. Continuing in local-only mode."
@@ -151,12 +139,6 @@ fi
 if [ -z "$CREATOR_HOST" ]; then
     CREATOR_HOST="$(ip -4 route get 1.1.1.1 2>/dev/null |
         sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)"
-fi
-
-# Links use the mDNS name when this printer publishes it.
-if /opt/bin/avahi-resolve-host-name -4 opencreatorsoc.local 2>/dev/null |
-    grep -q "opencreatorsoc"; then
-    CREATOR_HOST="opencreatorsoc.local"
 fi
 
 REMOTE_HOST="$REMOTE_HOST" \
@@ -377,19 +359,8 @@ if [ -f "$PLUGIN_DIR/integration/opencreator-inject.js" ]; then
     chmod 644 "$PLUGIN_DIR/integration/opencreator-inject.js"
 fi
 
-# mDNS on the Creator: opencreator-mdns plugin, if missing. OC_MDNS_NO_PEER=1: its own SBC step
-# (another SSH, another password) is not needed, the SBC step below covers the SBC side. Never fatal.
-MDNS_URL="https://github.com/pappicio/opencreator-mdns.git"
-OCP=$(command -v oc-plugin 2>/dev/null || echo /usr/data/opencreator/plugin-manager/oc-plugin)
-if [ -d /usr/data/opencreator/plugins/opencreator-mdns ]; then
-    echo "[API Server] opencreator-mdns already installed."
-elif [ -x "$OCP" ]; then
-    echo "[API Server] Installing opencreator-mdns (mDNS names opencreatorsoc.local / opencreatorsbc.local)..."
-    OC_MDNS_NO_PEER=1 "$OCP" install "$MDNS_URL" ||
-        echo "[API Server] WARNING: opencreator-mdns not installed (it needs Entware). The API Server works without it."
-else
-    echo "[API Server] WARNING: oc-plugin not found, opencreator-mdns not installed."
-fi
+# Links in the Mainsail menu by IP
+"$PYTHON" -I "$PLUGIN_DIR/scripts/oc_navi.py" refresh || true
 
 # Mode Monitor on the SBC: updated too. Not when it was just installed, when there is no SBC, or when
 # another plugin is installing the API Server (OC_NO_PEER=1).

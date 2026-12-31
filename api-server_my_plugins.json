@@ -99,14 +99,6 @@
       "note": "A backup is made before every write. For the Fluidd and Mainsail of the SBC there is oc-tunneled-macro-importer."
     },
     {
-      "id": "opencreator-mdns",
-      "name": "OpenCreator mDNS",
-      "author": "pappicio",
-      "description": "Gives the Creator 5 the name opencreatorsoc.local and finds the SBC as opencreatorsbc.local, in SoC and in tunneled mode, so the two find each other without fixed IP addresses. Installs and supervises Avahi, in native C.",
-      "url": "https://github.com/pappicio/opencreator-mdns.git",
-      "note": "The other pappicio plugins need it. Requires Entware on the Creator 5. On the SBC the name is announced by oc-tunneled-mdns; the installer sets it up there. Uninstalling leaves Avahi and D-Bus in place."
-    },
-    {
       "id": "oc-midi",
       "name": "OpenCreator MIDI",
       "author": "pappicio",
@@ -168,14 +160,6 @@
       "author": "OpenCreator community",
       "description": "Raises the Moonraker Spoolman proxy connect timeout to 15 seconds (runtime patch, no source files modified).",
       "url": "https://github.com/pappicio/spoolman-timeout-fix.git"
-    },
-    {
-      "id": "telegram_notify",
-      "name": "Telegram Notify",
-      "author": "pappicio",
-      "description": "Telegram notifications and printer monitoring for OpenCreator.",
-      "url": "https://github.com/pappicio/telegram_notify.git",
-      "note": "Telegram only. OpenCreator Notifier covers Telegram and many other services."
     },
     {
       "id": "touchscreen-server",

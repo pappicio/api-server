@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 """Helper for scripts/install_sbc.sh (runs on the Creator 5).
 
-  name     print the SBC host name (api-server.json remote_host or default)
+  name     print the address of the SBC: the link, else api-server.json remote_host, else its name
   detect   print the SBC IPv4 if its Moonraker answers, else exit 1
   current  exit 0 if the plugins of that SBC (IP) are there and new enough, so that no SSH is needed
 """
 import ipaddress
 import json
+import os
 import socket
 import subprocess
 import sys
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import oc_net  # noqa: E402
+
 API_CONFIG = "/usr/data/opencreator/api-server.json"
 AVAHI_RESOLVER = "/opt/bin/avahi-resolve-host-name"
 DEFAULT_HOST = "opencreatorsbc.local"
 # Oldest versions this API Server works with. Raise them when it needs something newer on the SBC.
-SBC_NEEDS = {"oc-plugin-manager-for-SBC": None, "oc-tunneled-mdns": None, "oc-tunneled-mode-monitor": (2, 7, 3)}
+SBC_NEEDS = {"oc-plugin-manager-for-SBC": None, "oc-tunneled-mode-monitor": (2, 7, 3)}
 
 
 def sbc_host():
@@ -25,7 +29,7 @@ def sbc_host():
             host = str(json.load(f).get("remote_host", "")).strip()
     except (OSError, ValueError, AttributeError):
         host = ""
-    return host or DEFAULT_HOST
+    return oc_net.linked() or host or DEFAULT_HOST
 
 
 def resolve(host):
@@ -33,6 +37,9 @@ def resolve(host):
         return ipaddress.ip_address(host)
     except ValueError:
         pass
+    known = oc_net.known(host)
+    if known:
+        return ipaddress.ip_address(known)
     try:
         out = subprocess.run([AVAHI_RESOLVER, "-4", host], stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10)

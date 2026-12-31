@@ -106,12 +106,12 @@ Example:
 
 ```json
 {
-    "remote_host": "opencreatorsbc.local",
+    "remote_host": "192.168.1.50",
     "sync_firmware_res": true
 }
 ```
 
-- `remote_host`: mDNS hostname (preferred) or address of the remote Linux host. The default hostname is `opencreatorsbc.local`.
+- `remote_host`: address of the SBC. With OpenCreator's link the API Server keeps it up to date by itself.
 - `sync_firmware_res`: enables or disables firmware calibration synchronization.
 
 The remote host is optional. Its absence does not disable the local API Server.
@@ -227,7 +227,7 @@ The catalog is the copy `oc-plugin` keeps in `/usr/data/opencreator/plugins/.cat
 }
 ```
 
-**SBC Plugins** is there only when an SBC answers (`opencreatorsbc.local`, or the saved address). Without one there is **+ Add SBC** instead: it runs `scripts/add-sbc.sh` in the terminal window, which asks the address and the login of the SBC and installs over SSH the oc-plugin manager, the Mode Monitor and mDNS there. The SBC must already have Klipper for tunneled mode ([opencreator-tunnel](https://github.com/FlashForge-C5-Modding-Group/opencreator-tunnel)). The page looks again every minute.
+**SBC Plugins** is there only when an SBC answers (the address of the link, or the saved one). Without one there is **+ Add SBC** instead: it runs `scripts/add-sbc.sh` in the terminal window, which asks the address and the login of the SBC and installs over SSH the oc-plugin manager, the Mode Monitor and mDNS there. The SBC must already have Klipper for tunneled mode ([opencreator-tunnel](https://github.com/FlashForge-C5-Modding-Group/opencreator-tunnel)). The page looks again every minute.
 
 The plugins for the SBC are in `my_tunneled_plugins.json` of the [Mode Monitor](https://github.com/pappicio/oc-tunneled-mode-monitor), and appear here under **SBC Plugins**.
 
@@ -528,14 +528,11 @@ See the repository license.
 
 ## Mode Monitor on the SBC (automatic)
 
-On every `oc-plugin install` / `update` the installer first installs the **opencreator-mdns** plugin on the Creator if it is missing (with `OC_MDNS_NO_PEER=1`, so it does not open its own SSH to the SBC; a failure, e.g. no Entware, is only a warning).
-
 Then, if an SBC answers on Moonraker, the installer checks it:
 
 - it asks the SSH user (default `pi`) and port (default `22`), then in one SSH session (password asked by ssh, `scripts/sbc-bootstrap.sh`):
   1. removes leftovers of older versions (`klipper-mode-monitor` and `oc-tunneled-tools` systemd services, `~/klipper_mode_monitor`);
   2. installs or updates the OC plugin manager for SBC (`oc-plugin`, its `install.sh` is re-runnable);
-  3. installs `oc-tunneled-mdns` (mDNS on the SBC) only if missing; a failure is only a warning;
   4. `oc-tunneled-mode-monitor`: `oc-plugin update` if already installed, otherwise install. A local copy is reinstalled from GitHub (`--keep-data`), so `oc-plugin update` works afterwards.
 - uses the SBC as Remote Host when none is set.
 
@@ -570,6 +567,14 @@ would leave sections without their module, and Klipper would not start.
 The API checks the Moonraker belonging to the current mode: local Moonraker in SoC mode, External Host Moonraker in Tunneled mode. When Moonraker returns a valid state, only `idle`, `complete`, `cancelled`, `standby`, and `error` are accepted. Known active states such as `printing`, `paused`, and `busy` block the transition. A Moonraker connection failure or non-200 response does not block a recovery mode change; a successful but malformed response does.
 
 Remote synchronization runs before changing the mode marker, and the newest data always wins whatever the mode: toolchanges by the larger `Total`, nozzle hours by the larger value per tool (both sides updated), firmwareRes files by the newer modification time. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
+
+## Between the two machines (1.36.0)
+
+- **Address**: from OpenCreator's link (`<plugins>/.link.json`), else mDNS if it is there, else the saved one. No names needed; links in the pages and in the Mainsail menu are by IP and follow it.
+- **Commands that write in the config of the printer** (`oc-config`, `oc-screen`, `ocpm-lines`, `oc-notifier-macros`, `oc-wled-macros`, `oc-midi-files`): the plugins of the SBC send them through the link, which signs them (`/peer/plugin/api-server/api/peer-cmd/<name>?t=<seconds>`, taken only from this machine: the service of the link has checked the signature). What this API Server writes on the SBC goes the same way.
+- When both machines are up to date (`oc-ready` and `peer-ready` on the board) and linked, those commands are refused if they are not signed.
+- **Temperatures and other values** of the board go directly, as before: they are sent every second, and signing each one would take time from Klipper in SoC mode. The MIDI player too: a tune lasts longer than the 30 s of the link.
+- Without the link, or with an older Mode Monitor, everything works as before.
 
 ## Bridge (1.17.0): canale generico SBC <-> Creator
 
@@ -616,23 +621,23 @@ machines, and installs the missing ones:
 
 | Machine | Plugin | What it is for |
 |---|---|---|
-| Creator 5 (SoC) | [opencreator-mdns](https://github.com/pappicio/opencreator-mdns) | the name `opencreatorsoc.local` |
 | Creator 5 (SoC) | `api-server` (this plugin) | dashboard of the Creator, SoC / tunneled switch, sync with the SBC |
 | SBC | [oc-plugin manager for SBC](https://github.com/pappicio/oc-plugin-manager-for-SBC-) | `oc-plugin` on the SBC: installs and starts its plugins |
 | SBC | [oc-tunneled-mode-monitor](https://github.com/pappicio/oc-tunneled-mode-monitor) | dashboard of the SBC, SoC / tunneled switch, sync with the Creator |
-| SBC | [oc-tunneled-mdns](https://github.com/pappicio/oc-tunneled-mdns) | the name `opencreatorsbc.local` |
+
+The two machines find each other with OpenCreator's own link ([oc-plugin link](https://opencreatorcfw.github.io/cfw/rpi-klipper/link/)): mDNS is not needed any more. The plugins opencreator-mdns and oc-tunneled-mdns are removed when all the plugins on both machines are up to date.
 
 For itself, this plugin also installs or checks:
 
 - the macro `TUNNELED_MODE` in `klipper/config/api-server/api-server.cfg` (until 1.28.6 it was in `my-printer.cfg`) and the Mainsail menu entry
 - on the SBC, over SSH: updates the Mode Monitor, only if it is older than this API Server needs. To always have the latest, run `oc-plugin update` on the SBC
 
-- **At install** it asks if an SBC is connected. If yes, it asks IP address (suggested when `opencreatorsbc.local` answers), user `[pi]`,
+- **At install** it asks if an SBC is connected. If yes, it asks IP address (suggested when the two are linked), user `[pi]`,
   SSH port `[22]` and password. Without an SBC, only the Creator side is installed.
 - What is already there is updated only when its repository has a newer version; its settings stay. The password goes to `ssh` only and is not stored.
 - **An update** asks for the other machine only if something is missing there or too old.
 - If the other machine is off or the password is wrong, this plugin is installed all the same.
-- The link of OpenCreator between the printer and the SBC ([oc-plugin link](https://opencreatorcfw.github.io/cfw/rpi-klipper/link/)), in tunneled mode only: it asks `Link the printer and the SBC? [Y/n]` once and then does it for you. The key travels over SSH only. API Server and Mode Monitor keep talking to each other in their own way, with or without the link. Later, from the plugin folder: `sh scripts/oc-link.sh --ask`; to undo it: `oc-plugin link --remove` on both.
+- The link of OpenCreator between the printer and the SBC ([oc-plugin link](https://opencreatorcfw.github.io/cfw/rpi-klipper/link/)): if the two did not link by themselves over the USB cable, it asks `Link the printer and the SBC? [Y/n]` once and then does it for you. The key travels over SSH only. Later, from the plugin folder: `sh scripts/oc-link.sh --ask`; to undo it: `oc-plugin link --remove` on both.
 - After the link, the plugins complete the other machine **without SSH and without a password**, in tunneled and in SoC mode (`scripts/oc_setup.py`): requests between API Server and Mode Monitor signed with the key of the link. Only plugins of github.com/pappicio, never during a print. When it is not possible (no link, or an SBC where sudo wants a password) they ask for SSH as before. `oc-plugin link --remove` ends this too.
 - During a print nothing of this is installed. To run the check later, from the plugin folder: `sh scripts/oc-peer.sh`
 - **Uninstalling** removes only this plugin, never the ones in the table.
