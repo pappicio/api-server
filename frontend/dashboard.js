@@ -160,6 +160,17 @@
         bar.style.display = buttons.length ? "" : "none";
     }
 
+    // Where a plugin is listed: OpenCreator's catalog (official or not) comes first, "Own" is only in our list.
+    const SOURCES = {
+        official: ["Official", "green", "In OpenCreator's catalog, made or checked by its team"],
+        unofficial: ["Unofficial", "gray", "In OpenCreator's catalog, not reviewed by its team"],
+        own: ["Own", "purple", "From pappicio's own list, not in OpenCreator's catalog"]
+    };
+    function sourceBadge(p, badge) {
+        const source = SOURCES[p.source || (p.official && p.kind !== "manager" ? "official" : "")];
+        if (source) badge(source[0], source[1]).title = source[2];
+    }
+
     const FILTERS = [
         ["all", "All", () => true],
         ["inst", "Installed", p => p.installed],
@@ -192,6 +203,11 @@
     // the version on the SBC of a plugin that is not on the printer, if it is installed there
     const twinOf = p => !p.installed && Object.hasOwn(TWINS, p.id)
         ? (sbcData?.plugins || []).find(x => x.id === TWINS[p.id] && x.installed) : undefined;
+    // the other way round: the version on the printer of a plugin that is not on the SBC
+    const socTwinOf = p => p.installed ? undefined
+        : (report?.plugins || []).find(x => x.installed && Object.hasOwn(TWINS, x.id) && TWINS[x.id] === p.id);
+    // the plugins on the SBC, then the ones that can be installed there
+    const sbcPlugins = () => [...(sbcData?.plugins || []), ...(sbcData?.available || [])];
 
     function drawPlugins() {
         const block = document.getElementById("oc-plugins");
@@ -266,12 +282,13 @@
             if (!plugin.installed) {
                 if (twin) badge(`Installed on the SBC as: ${twin.name || twin.id}`, "green");
                 else badge("Not installed", "blue");
-                if (plugin.official) badge("Official", "green");
+                sourceBadge(plugin, badge);
                 if (plugin.compatible === false)
                     badge(`Only ${(plugin.modes || "").replace(/"/g, "").replace(/sbc/, "tunneled")}`, "gray");
             } else {
                 badge(plugin.state, plugin.state === "BROKEN" ? "red"
                     : plugin.state === "enabled" ? "green" : "gray");
+                sourceBadge(plugin, badge);
                 if (!plugin.catalog) badge("Not in catalog", "orange");
                 if (plugin.otherOrigin) badge("Different origin", "orange");
                 if (plugin.update === "ok") badge("Up to date", "green");
@@ -322,7 +339,7 @@
             if (!plugin.installed && plugin.note) card.appendChild(el("p", "oc-pl-note", plugin.note));
             if (!plugin.installed && plugin.author) card.appendChild(el("small", "", `By ${plugin.author}`));
             if (!plugin.installed) {
-                if (plugin.compatible !== false && !twin) add("Install", "oc-pl-button primary oc-pl-inst", `Install ${plugin.name}`, `oc-plugin install ${plugin.id}`,
+                if (plugin.compatible !== false && !twin) add("Install", "oc-pl-button primary oc-pl-inst", `Install ${plugin.name}`, `oc-plugin install ${plugin.own ? plugin.url : plugin.id}`,
                     { action: "install", id: plugin.id });
             } else {
                 if (plugin.update === "update")
@@ -371,6 +388,7 @@
         }
         reportBusy = false;
         drawPlugins();
+        drawSbc();           // which ones are on the printer
     }
 
     // ---- plugin jobs: oc-plugin runs in a terminal on the Creator, its questions are answered here ----
@@ -543,7 +561,7 @@
             jobOpen = false;
             back.remove();
             if (sbcJob) loadSbc(false);
-            else loadReport(false);
+            else loadReport(false).then(() => { if (!sbcSeen) loadSbc(false); });
         });
         box.append(status, output, form, closeBtn);
 
@@ -604,7 +622,8 @@
     const SBC_FILTERS = [
         ["all", "All", () => true],
         ["ok", "Up to date", isUpToDate],
-        ["upd", "To update", p => p.updates_available > 0 || !p.installed],
+        ["upd", "To update", p => p.updates_available > 0 || (!p.installed && p.kind === "manager")],
+        ["avail", "Available", p => !p.installed && p.kind !== "manager" && !socTwinOf(p)],
         ["dirty", "Local changes", p => p.dirty],
         ["off", "Unreachable", p => p.installed && !p.no_repo && p.remote_reachable === false],
         ["down", "Stopped", p => (p.services || []).some(x => x.state !== "running")]
@@ -619,7 +638,10 @@
 
     let sbcBusy = false;
     let sbcMessage = "";
+    let sbcSeen = false;        // it has answered since this page was opened: from then on it is there, also while it restarts
     let sbcDraft = "";
+    let sbcTried = false;
+    let sbcClass = "";
 
     function sbcCard(p) {
         const card = el("article", "oc-pl-card" + (p.highlight || ESSENTIAL.includes(p.id) ? " oc-pl-key" : ""));
@@ -627,7 +649,9 @@
 
         const badges = el("div", "oc-pl-badges");
         const badge = (text, color) => badges.appendChild(el("span", `oc-pl-badge ${color}`, text));
-        if (!p.installed) badge("Not installed", "orange");
+        const socTwin = socTwinOf(p);
+        if (socTwin) badge(`Installed on the printer as: ${socTwin.name || socTwin.id}`, "green");
+        else if (!p.installed) badge("Not installed", p.kind === "manager" ? "orange" : "blue");
         else if (p.no_repo) badge("No GitHub repo", "gray");
         else if (p.remote_reachable === null || p.remote_reachable === undefined) badge("Not checked", "gray");
         else if (!p.remote_reachable) badge("GitHub unavailable", "red");
@@ -642,6 +666,7 @@
             if (sv.detail) b.title = sv.detail;
         }
         if (p.dirty) badge("Local changes", "red");
+        sourceBadge(p, badge);
         card.appendChild(badges);
 
         card.appendChild(el("p", "", p.description || ""));
@@ -666,6 +691,7 @@
             link.rel = "noopener noreferrer";
             card.appendChild(link);
         }
+        if (!p.installed && p.note) card.appendChild(el("p", "oc-pl-note", p.note));
         if (p.error && p.installed) card.appendChild(el("p", "oc-project-warning", `GitHub: ${p.error}`));
         for (const sv of p.services || []) if (sv.state === "crashing" && sv.detail)
             card.appendChild(el("p", "oc-project-warning", `${sv.name}: ${sv.detail}`));
@@ -697,7 +723,10 @@
                 add(p.git ? "Reinstall" : "Install from GitHub", "oc-pl-button", () => runSbc(`Reinstall ${p.name}`,
                     "Run install.sh again: downloads the latest oc_plugin.py and refreshes the boot service. Installed plugins are kept.", "pm-update"));
             }
-        } else if (p.installed && sbcData?.oc_plugin) {
+        } else if (!p.installed) {
+            if (!socTwin && sbcData?.oc_plugin) add("Install", "oc-pl-button primary oc-pl-inst", () => runSbc(`Install ${p.name}`,
+                `oc-plugin install ${p.repository}`, "install-url", { url: p.repository }));
+        } else if (sbcData?.oc_plugin) {
             if (p.updates_available > 0) add("Update", "oc-pl-button primary", () => runSbc(`Update ${p.name}`,
                 `oc-plugin update ${p.id}`, "update/" + encodeURIComponent(p.id)));
             if (p.git && p.dirty)
@@ -725,12 +754,14 @@
             const data = await response.json();
             if (!response.ok || !Array.isArray(data.plugins)) throw new Error(data.error || `HTTP ${response.status}`);
             sbcData = data;
+            sbcSeen = true;
             sbcMessage = "";
         } catch (error) {
             sbcData = null;
             sbcMessage = `The SBC does not answer: it is off, not connected, or without the Mode Monitor (${error.message}).`;
         }
         sbcBusy = false;
+        sbcTried = true;
         drawSbc();
         drawPlugins();       // which ones are on the SBC
         drawPluginLinks();
@@ -773,6 +804,22 @@
     function drawSbc() {
         const block = document.getElementById("oc-sbc-plugins");
         if (!block) return;
+        // no SBC answers: no section, only the way to add one. It comes back by itself when it answers.
+        if (!sbcSeen) {
+            block.replaceChildren();
+            block.className = "oc-no-sbc";
+            if (sbcBusy && !sbcTried) return;
+            const add = el("button", "oc-pl-button primary", "+ Add SBC");
+            add.type = "button";
+            add.addEventListener("click", () => runJob("Add SBC",
+                "Installs on the SBC, over SSH, what these plugins need: oc-plugin manager, Mode Monitor and mDNS. " +
+                "Its IP address, user and password are asked in the next window.\n\n" +
+                "The SBC must be on, on the same network, and already have Klipper for tunneled mode (opencreator-tunnel).",
+                { action: "add-sbc" }));
+            block.append(add, el("small", "", "No SBC found. If there is one, check that it is on and connected."));
+            return;
+        }
+        block.className = sbcClass;
         block.replaceChildren(el("h3", "", "SBC Plugins"));
 
         const bar = el("div", "oc-pl-bar");
@@ -815,19 +862,21 @@
         for (const [key, label, test] of SBC_FILTERS) {
             const tile = el("button", key === sbcFilter ? "oc-pl-tile active" : "oc-pl-tile");
             tile.type = "button";
-            tile.append(el("strong", "", String(sbcData.plugins.filter(test).length)), el("small", "", label));
+            tile.append(el("strong", "", String(sbcPlugins().filter(test).length)), el("small", "", label));
             tile.addEventListener("click", () => { sbcFilter = key; drawSbc(); });
             tiles.appendChild(tile);
         }
         block.appendChild(tiles);
         const grid = el("div", "oc-pl-grid");
         const test = SBC_FILTERS.find(item => item[0] === sbcFilter)[2];
-        essentialFirst(sbcData.plugins.filter(test)).forEach(p => grid.appendChild(sbcCard(p)));
+        essentialFirst(sbcPlugins().filter(test)).forEach(p => grid.appendChild(sbcCard(p)));
         block.appendChild(grid);
     }
 
     function renderPlugins(parent) {
-        section(parent, "SBC Plugins").id = "oc-sbc-plugins";
+        const sbcBlock = section(parent, "SBC Plugins");
+        sbcBlock.id = "oc-sbc-plugins";
+        sbcClass = sbcBlock.className;
         section(parent, "SOC Plugins").id = "oc-plugins";
         drawSbc();
         drawPlugins();
@@ -1484,5 +1533,7 @@
     createPanel();
     refresh();
     window.setInterval(refreshAddresses, 60000);
+    // an SBC that is switched on or added later
+    window.setInterval(() => { if (!sbcSeen && !jobOpen) loadSbc(false); }, 60000);
 
 })();

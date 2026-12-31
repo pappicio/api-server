@@ -1,0 +1,189 @@
+{
+  "plugins": [
+    {
+      "id": "api-server",
+      "name": "API Server",
+      "author": "pappicio",
+      "description": "Provides HTTP API endpoints for Creator 5 mode switching and synchronization with a remote Linux host. Has its own page on HappyScreen.",
+      "url": "https://github.com/pappicio/api-server.git",
+      "note": "Works on its own. For complete mode switching and data synchronization it also needs the Mode Monitor on the Raspberry Pi, Orange Pi, Radxa ZERO 3W or another compatible Linux host: https://github.com/pappicio/oc-tunneled-mode-monitor. The installer sets it up there."
+    },
+    {
+      "id": "c5-patches",
+      "name": "Creator 5 Patches",
+      "author": "pappicio",
+      "description": "Custom patches for the FlashForge Creator 5 (Mainsail no longer stops on 'Method not found' while Klipper starts).",
+      "url": "https://github.com/pappicio/c5-patches.git"
+    },
+    {
+      "id": "oc-enable-cancel-print",
+      "name": "Enable Cancel Print",
+      "author": "pappicio",
+      "description": "Makes Cancel stop a print during print start (heating, homing, mesh).",
+      "url": "https://github.com/pappicio/oc-enable-cancel-print.git"
+    },
+    {
+      "id": "klipperscreen-server",
+      "name": "KlipperScreen Server",
+      "author": "pappicio",
+      "description": "Link to the KlipperScreen remote view running on the SBC.",
+      "url": "https://github.com/pappicio/klipperscreen-server.git",
+      "note": "Only a link to the page: the viewer itself is oc-tunneled-kscreen-view, on the SBC."
+    },
+    {
+      "id": "oc-camera-tuner",
+      "name": "OC Camera Tuner",
+      "author": "CosmicHarbor",
+      "description": "Live camera controls for the Creator 5, native C: exposure, white balance, anti-flicker, brightness and more while the stream runs. Profiles written again at boot, light meter, saved views, optional Elgato Key Light. Web page on port 8796.",
+      "url": "https://github.com/pappicio/opencreator-camera-tuner-plugin.git",
+      "note": "Page: http://<printer IP>:8796/.",
+      "requires": {
+        "modes": [
+          "soc"
+        ]
+      }
+    },
+    {
+      "id": "oc-spaghetti",
+      "name": "OC Spaghetti",
+      "author": "pappicio",
+      "description": "Print failure (spaghetti) detection on the Creator 5, from the printer camera: native C with the PrintGuard models (Standard and Light) on NCNN with MSA SIMD, no cloud and no Python. Runs only while printing, at the lowest CPU priority. Alert only, pause, pause and nozzles off after a timeout, cancel or custom G-code. Watched zone with 4 free corners on the live image, risk chart, history and alert snapshots. Can send its alerts, with photo and macro, through OpenCreator Notifier. Works in SoC and tunneled mode. Page in English and Italian.",
+      "url": "https://github.com/pappicio/oc-spaghetti.git",
+      "note": "Only one spaghetti detector can be installed: if Creator 5 AI (sep-ai) is there, the installer asks to remove it (its settings are kept), otherwise OC Spaghetti is not installed. Install it on the printer, also on tunneled printers, not on the SBC. Page: http://<printer IP>:8793/. Experimental: it can miss failures and give false alarms, start with 'Alert only'."
+    },
+    {
+      "id": "oc-zsafe-home",
+      "name": "OC Z Safe Home",
+      "author": "pappicio",
+      "description": "Skips the blind safe_z_home z_hop when the bed was left near the bottom (saved Z >= position_max - z_hop - margin).",
+      "url": "https://github.com/pappicio/oc-zsafe-home.git"
+    },
+    {
+      "id": "opencreator-commander",
+      "name": "OpenCreator Commander",
+      "author": "pappicio",
+      "description": "Advanced filesystem manager for FlashForge Creator 5, featuring file browsing, editing, an integrated SSH terminal, customizable interface settings, and read-only protection for critical system files.",
+      "url": "https://github.com/pappicio/opencreator-commander.git",
+      "note": "Support is provided only when the printer is running in Tunneled. The author accepts no responsibility for damage, data loss, or malfunctions resulting from improper use of this plugin. Use it at your own risk."
+    },
+    {
+      "id": "oc-cfg-sync",
+      "name": "OpenCreator Config Sync",
+      "author": "pappicio",
+      "description": "Web compare of the Klipper configs of the OpenCreator repository, the printer and the SBC, two at a time and in both directions: by file, section, macro and line, calibrations included. Native C.",
+      "url": "https://github.com/pappicio/oc-cfg-sync.git",
+      "note": "Page: http://<printer IP>:8791/. Nothing is written without confirmation, and every write is backed up."
+    },
+    {
+      "id": "display-manager",
+      "name": "OpenCreator Display Manager",
+      "author": "pappicio",
+      "description": "Switches the touchscreen between HappyScreen, GrumpyScreen and HelixScreen with Klipper macros and from the dashboards, through OpenCreator's own oc-switchscreen command.",
+      "url": "https://github.com/pappicio/display-manager.git",
+      "note": "HelixScreen is meant for printers with 512 MB of RAM. On a tunneled printer use the version for the SBC, oc-tunneled-display-manager."
+    },
+    {
+      "id": "oc-jukebox",
+      "name": "OpenCreator Jukebox",
+      "author": "pappicio",
+      "description": "Plays Christmas songs with the X/Y motors and the bass with the bed. Web page to choose, repeat, import and export melodies in RTTTL format. Native C.",
+      "url": "https://github.com/pappicio/oc-jukebox.git",
+      "note": "Page: http://<printer IP>:8794/."
+    },
+    {
+      "id": "opencreator-macro-importer",
+      "name": "OpenCreator Macro Importer",
+      "author": "pappicio",
+      "description": "Groups the Klipper macros in Fluidd and Mainsail by category and by plugin, following the config files that Klipper loads. Runs when Klipper restarts or macros.json changes, and keeps your own changes. Native C.",
+      "url": "https://github.com/pappicio/opencreator_macro_importer.git",
+      "note": "A backup is made before every write. For the Fluidd and Mainsail of the SBC there is oc-tunneled-macro-importer."
+    },
+    {
+      "id": "opencreator-mdns",
+      "name": "OpenCreator mDNS",
+      "author": "pappicio",
+      "description": "Gives the Creator 5 the name opencreatorsoc.local and finds the SBC as opencreatorsbc.local, in SoC and in tunneled mode, so the two find each other without fixed IP addresses. Installs and supervises Avahi, in native C.",
+      "url": "https://github.com/pappicio/opencreator-mdns.git",
+      "note": "The other pappicio plugins need it. Requires Entware on the Creator 5. On the SBC the name is announced by oc-tunneled-mdns; the installer sets it up there. Uninstalling leaves Avahi and D-Bus in place."
+    },
+    {
+      "id": "oc-midi",
+      "name": "OpenCreator MIDI",
+      "author": "pappicio",
+      "description": "Plays MIDI files on the Creator 5's buzzer, from a web page (native C daemon, no extra packages): import, play, listen on the PC first, export, with volume, speed, transposition and channel for each file. Give a song its own Klipper macro, or let it play by itself when a print finishes, is cancelled or fails, or when Klipper starts. 'Clean for the buzzer' makes a loud, melody-only copy of any MIDI. 12 files included: Christmas and classic tunes, all traditional or public domain, and 4 short signals. Works in SoC and tunneled mode, with the macros kept in sync on both. Uses OpenCreator's own MIDI player in SoC mode, and its mixer in tunneled mode. Has its own page on HappyScreen (with the API Server plugin).",
+      "url": "https://github.com/pappicio/oc-midi.git",
+      "note": "Page: http://<printer IP>:8795/. The plugin writes midi.cfg and includes it at the end of my-printer.cfg (created if missing, with backups); uninstalling removes the include and midi.cfg, your MIDI files stay. New macros appear after a Klipper restart (button on the page). It never plays during a print. For tunneled mode the installer asks for the SBC and sets it up over SSH (the password is not stored); after that every change on the page goes to both by itself."
+    },
+    {
+      "id": "opencreator_notifier",
+      "name": "OpenCreator Notifier",
+      "author": "pappicio",
+      "description": "Multi-provider notification plugin for FlashForge Creator 5, powered by the Apprise notification engine. Supports Discord, Email (SMTP), Google Chat, Gotify, Matrix, Mattermost, Microsoft Teams, ntfy, Pushover, Slack, and Telegram. Features configurable notification services, Klipper macro monitoring, custom macros, and a web-based configuration interface. Has its own page on HappyScreen (with the API Server plugin).",
+      "url": "https://github.com/pappicio/opencreator_notifier.git",
+      "note": "Notifications and printer monitoring are active only when the printer is running in SOC mode and the service is enabled. The web interface remains accessible in both SOC and Tunneled modes. Use it at your own risk."
+    },
+    {
+      "id": "opencreator_power_manager",
+      "name": "OpenCreator Power Manager",
+      "author": "pappicio",
+      "description": "Independent power management for smart plugs and devices, with printer-event automation, temperature thresholds, safety protections and energy tracking. Has its own page on HappyScreen (with the API Server plugin).",
+      "url": "https://github.com/pappicio/opencreator_power_manager.git",
+      "note": "Supports direct device control and multiple integrations. Each device has independent automation, triggers, ON/OFF actions and safety settings."
+    },
+    {
+      "id": "oc-wireguard",
+      "name": "OpenCreator WireGuard",
+      "author": "pappicio",
+      "description": "WireGuard VPN running in the Creator 5 kernel (native modules and C daemon, about 115 KB of RAM): reach your printer from anywhere, also in tunneled mode (the SBC is reachable too). Users with QR codes and .conf files and 4 roles enforced by the firewall: viewer (live page with camera and print status only), operator (also pause/cancel, print history and reprint), full control (also Mainsail) and admin (also users and QR codes). Settings web page with admin login. Android app with WireGuard built in: https://github.com/pappicio/oc-remote-wg-android (APK in Releases). Has its own page on HappyScreen (with the API Server plugin).",
+      "url": "https://github.com/pappicio/oc-wireguard.git",
+      "note": "Needs static IPs on the printer (and on the SBC in tunneled mode), a public IP or DDNS name as Endpoint, and a UDP 51820 port forward on your router to the printer's IP. Settings page: http://<printer IP>:8792/ (also added to the Mainsail menu as 'OC WireGuard'); on the first visit you create the admin. In tunneled mode the installer sets up the small SBC part over SSH. Android app: scan the user's QR code in OC Remote WG, it opens the page that fits the user's role."
+    },
+    {
+      "id": "oc-wled",
+      "name": "OpenCreator WLED",
+      "author": "pappicio",
+      "description": "Drives a WiFi WLED strip (any LED count, auto-detected) from the printer state on the Creator 5. White-to-red gradient while the hotend heats toward target, a bright glow that follows the carriage while printing (or a progress bar / tool colors), plus pause, complete, cancelled, cooldown, error and idle effects. Includes a settings web page with live strip preview and test buttons. Works in both SoC and tunneled mode. Has its own page on HappyScreen (with the API Server plugin).",
+      "url": "https://github.com/pappicio/oc-wled.git",
+      "note": "Runs on the Creator and reads Moonraker (the SBC's Moonraker in tunneled mode). Colors are streamed to WLED via UDP realtime, so 'Receive UDP realtime' must be enabled in WLED (Config > Sync). Settings page: http://opencreatorsoc.local:8790/ (also added to the Mainsail menu as 'OC WLED'), no password, LAN only. Uninstalling removes the menu entry and keeps your settings."
+    },
+    {
+      "id": "printer-log-cleaner",
+      "name": "Printer Log Cleaner",
+      "author": "pappicio",
+      "description": "Automatically manages printer and system log files on Flashforge Creator 5. Runs daily through the OpenCreator Plugin Manager, clears active log files only when they exceed 50 MiB, and deletes rotated logs. Supports SOC and Tunneled modes.",
+      "url": "https://github.com/pappicio/printer-log-cleaner.git",
+      "note": "Cleanup runs once per calendar day. Manual plugin restart always forces cleanup, regardless of the daily execution marker. Runtime logs are stored in /tmp."
+    },
+    {
+      "id": "samba-share",
+      "name": "Samba Share",
+      "author": "pappicio",
+      "description": "Provides network access to /usr/data through an SMB share.",
+      "url": "https://github.com/pappicio/samba-share.git",
+      "note": "Requires Entware. Exposes /usr/data as a writable network share. Guest access is enabled, so use only on a trusted local network."
+    },
+    {
+      "id": "spoolman-timeout-fix",
+      "name": "Spoolman Timeout Fix",
+      "author": "OpenCreator community",
+      "description": "Raises the Moonraker Spoolman proxy connect timeout to 15 seconds (runtime patch, no source files modified).",
+      "url": "https://github.com/pappicio/spoolman-timeout-fix.git"
+    },
+    {
+      "id": "telegram_notify",
+      "name": "Telegram Notify",
+      "author": "pappicio",
+      "description": "Telegram notifications and printer monitoring for OpenCreator.",
+      "url": "https://github.com/pappicio/telegram_notify.git",
+      "note": "Telegram only. OpenCreator Notifier covers Telegram and many other services."
+    },
+    {
+      "id": "touchscreen-server",
+      "name": "Touchscreen Server",
+      "author": "pappicio",
+      "description": "Remote touchscreen access for GrumpyScreen and HelixScreen through a web browser.",
+      "url": "https://github.com/pappicio/touchscreen-server-plugin.git",
+      "note": "Requires Script Runner. Install Script Runner first. After installation, open the URL displayed in the installation output to access the printer touchscreen remotely. May degrade performance. Support will not be given unless running under tunneled."
+    }
+  ]
+}

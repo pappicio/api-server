@@ -21,6 +21,8 @@ int oc_collect_synchronization(char **json, size_t *len);
 int oc_collect_dashboard(char **json, size_t *len);
 int oc_collect_external_host(char **json, size_t *len);
 int oc_collect_plugins(char **json, size_t *len);
+/* plugins.c: the repository of a plugin of api-server_my_plugins.json that the catalog does not have */
+int oc_own_plugin_url(const char *id, char *out, size_t cap);
 int oc_collect_plugin_report(int check, char **json, size_t *len);
 int oc_check_plugin_update(const char *id, char **json, size_t *len, int *status);
 int oc_plugin_job_start(const char *body, char **json, size_t *len, int *status);

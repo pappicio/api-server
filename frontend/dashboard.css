@@ -477,6 +477,7 @@ body {
 .oc-pl-badge.blue { color: #60a5fa; }
 .oc-pl-badge.orange { color: #ffb15c; }
 .oc-pl-badge.gray { color: #94a3b8; }
+.oc-pl-badge.purple { color: #c4b5fd; }
 
 /* One full-width column: every section stacked, starting from Printer */
 .oc-content { grid-template-columns: minmax(0, 1fr) !important; }
@@ -580,3 +581,6 @@ a.oc-pl-button { text-decoration: none; }
 
 .oc-touch-row { justify-content: flex-start; gap: 10px; cursor: pointer; }
 .oc-touch-row input { width: 18px; height: 18px; flex: none; }
+
+.oc-no-sbc { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.oc-no-sbc small { color: #94a3b8; }

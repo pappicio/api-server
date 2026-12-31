@@ -199,7 +199,7 @@ Items of type `once` run at boot and exit by design: they are not watched. The *
 
 The dashboard runs the official `oc-plugin` for you; it does not replace it:
 
-- **Install** (catalog plugins not installed yet): `oc-plugin install <id>`
+- **Install** (plugins not installed yet): `oc-plugin install <id>`, or `oc-plugin install <url>` for the ones that only `api-server_my_plugins.json` has
 - **Install from URL** (any git repository): `oc-plugin install <url>`
 - **Update** (after *Check for updates* found one): `oc-plugin update <id>`
 - **Force Update** (the plugin has local changes): `git checkout -- .` in the plugin folder; untracked files that the update brings too (git refuses to overwrite them) are deleted, the repository version replaces them; then `oc-plugin update <id>`. Other untracked files (settings, data) are kept.
@@ -213,6 +213,23 @@ The buttons at the top of the page open the same links. The darker ones are the 
 The job runs in a terminal on the Creator and its output is shown live, so an `install.sh` can ask questions (SSH host, user, password...): type the answer and press Enter; *hide (password)* turns on by itself when a password is asked, and the terminal does not echo it. **Ctrl+C** stops the job. One job runs at a time, never while a print is running or paused nor while Klipper is busy (calibration, homing, any macro), because it can restart Klipper or Moonraker, and it keeps running if the API Server is restarted by its own update. Requests need the `X-OC-Update: 1` header, so a page on another site cannot start a job.
 
 The catalog is the copy `oc-plugin` keeps in `/usr/data/opencreator/plugins/.catalog.json`, downloaded from the [plugin-catalog](https://github.com/FlashForge-C5-Modding-Group/plugin-catalog) repository at boot and at every `oc-plugin search` or install (the older `catalog.json` shipped with OpenCreator is only the fallback), so the **Available** filter lists every catalog plugin that is not installed, with its note and an **Install** button. Plugins whose `requires.modes` does not include the current mode (`soc`, or `sbc` on a tunneled printer) show *Only soc* / *Only tunneled* (oc-plugin itself decides whether they can be installed).
+
+**`api-server_my_plugins.json`**, a file of this plugin, is a second list with the same format, `{"plugins": [ ... ]}`: its plugins are shown and installed like the others, also when the catalog does not have them. A plugin that is in both (same `id` or same repository) is listed once, as it is in the catalog. Each card says where the plugin comes from: *Official* and *Unofficial* (that catalog), *Own* (only in this file). One entry:
+
+```json
+{
+  "id": "oc-example",
+  "name": "OC Example",
+  "author": "pappicio",
+  "description": "What it does.",
+  "url": "https://github.com/pappicio/oc-example.git",
+  "note": "Anything to know before installing."
+}
+```
+
+**SBC Plugins** is there only when an SBC answers (`opencreatorsbc.local`, or the saved address). Without one there is **+ Add SBC** instead: it runs `scripts/add-sbc.sh` in the terminal window, which asks the address and the login of the SBC and installs over SSH the oc-plugin manager, the Mode Monitor and mDNS there. The SBC must already have Klipper for tunneled mode ([opencreator-tunnel](https://github.com/FlashForge-C5-Modding-Group/opencreator-tunnel)). The page looks again every minute.
+
+The plugins for the SBC are in `my_tunneled_plugins.json` of the [Mode Monitor](https://github.com/pappicio/oc-tunneled-mode-monitor), and appear here under **SBC Plugins**.
 
 Check for updates uses `git ls-remote` (no GitHub API, no rate limit), also for plugins installed from a URL that are not in the catalog.
 

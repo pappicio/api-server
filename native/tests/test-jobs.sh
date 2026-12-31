@@ -122,6 +122,25 @@ wait_for '"running":false'
 curl -s $B/api/plugin-job | grep -q '"exit_code":130' || fail "ctrl+c"
 echo "PASS ctrl+c"
 
+# a plugin that only our own list has: oc-plugin does not know its ID, so by its repository
+mkdir -p "$TMP/plugins/api-server"
+printf '{"plugins":[{"id":"oc-ours","name":"Ours","url":"https://github.com/pappicio/oc-ours.git"}]}' > "$TMP/plugins/api-server/api-server_my_plugins.json"
+post /api/plugin-job '{"action":"install","id":"oc-ours"}' >/dev/null
+wait_for 'action install https://github.com/pappicio/oc-ours.git'
+post /api/plugin-job/input '{"text":"\u0003"}' >/dev/null
+wait_for '"running":false'
+mkdir "$TMP/plugins/api-server/scripts"
+printf '#!/bin/sh\nprintf "SBC IP address: " > /dev/tty; read -r a < /dev/tty; echo "adding $a"\n' > "$TMP/plugins/api-server/scripts/add-sbc.sh"
+raw /api/plugin-job '{"action":"add-sbc"}' | grep -q 'need_login' || fail "add-sbc without login"
+post /api/plugin-job '{"action":"add-sbc"}' >/dev/null
+wait_for 'SBC IP address: '
+post /api/plugin-job/input '{"text":"192.168.1.9"}' >/dev/null
+wait_for 'adding 192.168.1.9'
+wait_for '"running":false'
+echo "PASS add SBC"
+rm -r "$TMP/plugins/api-server"
+echo "PASS install from our own list"
+
 # the job survives a restart of the server, and the port is free again
 post /api/plugin-job '{"action":"install","id":"demo"}' >/dev/null
 wait_for 'opencreatorsbc.local\]: '

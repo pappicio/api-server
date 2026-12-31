@@ -114,7 +114,7 @@ int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
     char action[32]="",id[96]="",url[320]="",force[8]="",cmd[1400],meta[512],dir[600],mode[32];int busy;struct stat st;
     oc_job_field(body,"action",action,sizeof(action));oc_job_field(body,"id",id,sizeof(id));oc_job_field(body,"url",url,sizeof(url));oc_job_field(body,"force",force,sizeof(force));
     if(job_running()){reply(json,len,status,409,"{\"success\":false,\"error\":\"Another plugin job is still running\"}");return 0;}
-    if(strcmp(action,"install-url")&&!safe_id(id)){reply(json,len,status,400,"{\"success\":false,\"error\":\"Invalid plugin ID\"}");return 0;}
+    if(strcmp(action,"install-url")&&strcmp(action,"add-sbc")&&!safe_id(id)){reply(json,len,status,400,"{\"success\":false,\"error\":\"Invalid plugin ID\"}");return 0;}
     snprintf(dir,sizeof(dir),"%s/%s",plugin_dir(),id);
     if(!strcmp(action,"update")||!strcmp(action,"force-update")){
         if(stat(dir,&st)||!S_ISDIR(st.st_mode)){reply(json,len,status,404,"{\"success\":false,\"error\":\"Plugin not installed\"}");return 0;}
@@ -130,10 +130,16 @@ int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
         if(stat(dir,&st)||!S_ISDIR(st.st_mode)){reply(json,len,status,404,"{\"success\":false,\"error\":\"Plugin not installed\"}");return 0;}
         snprintf(cmd,sizeof(cmd),"'%s' remove '%s'%s",manager_path(),id,!strcmp(action,"remove")?" --keep-data":"");
     }else if(!strcmp(action,"install")){
-        snprintf(cmd,sizeof(cmd),"'%s' install '%s'",manager_path(),id);
+        /* a plugin of our own list that the catalog does not have: by its repository */
+        if(oc_own_plugin_url(id,url,sizeof(url))==0&&safe_url(url))snprintf(cmd,sizeof(cmd),"'%s' install '%s'",manager_path(),url);
+        else snprintf(cmd,sizeof(cmd),"'%s' install '%s'",manager_path(),id);
     }else if(!strcmp(action,"install-url")){
         if(!safe_url(url)){reply(json,len,status,400,"{\"success\":false,\"error\":\"Use a git URL like https://github.com/user/plugin\"}");return 0;}
         snprintf(cmd,sizeof(cmd),"'%s' install '%s'",manager_path(),url);
+    }else if(!strcmp(action,"add-sbc")){
+        /* the setup of an SBC over SSH: it asks its address and login in this terminal */
+        snprintf(id,sizeof(id),"SBC");
+        snprintf(cmd,sizeof(cmd),"sh '%s/api-server/scripts/add-sbc.sh'",plugin_dir());
     }else{reply(json,len,status,400,"{\"success\":false,\"error\":\"Unknown action\"}");return 0;}
     /* never while printing or calibrating: any of these can restart Klipper or Moonraker */
     if(strcmp(force,"1")){
@@ -150,7 +156,8 @@ int oc_plugin_job_start(const char*body,char**json,size_t*len,int*status){
         if(error){snprintf(msg,sizeof(msg),"{\"success\":false,\"need_login\":true,\"error\":\"%s\"}",error);reply(json,len,status,403,msg);return 0;}
     }
     /* the first line of the terminal: what runs, in words (the command itself has quotes and $) */
-    {char full[3000];snprintf(full,sizeof(full),"echo '$ oc-plugin %s %s'; %s",
+    {char full[3000];if(!strcmp(action,"add-sbc"))snprintf(full,sizeof(full),"echo '$ add-sbc.sh'; %s",cmd);
+     else snprintf(full,sizeof(full),"echo '$ oc-plugin %s %s'; %s",
         !strcmp(action,"force-update")?"update (forced: local changes discarded)":!strcmp(action,"update")?"update":!strcmp(action,"remove-all")?"remove (its data too)":!strcmp(action,"remove")?"remove":"install",
         !strcmp(action,"install-url")?url:id,cmd);
      snprintf(meta,sizeof(meta),"%s %s\n",action,!strcmp(action,"install-url")?url:id);
