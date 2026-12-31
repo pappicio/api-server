@@ -568,6 +568,15 @@ The API checks the Moonraker belonging to the current mode: local Moonraker in S
 
 Remote synchronization runs before changing the mode marker, and the newest data always wins whatever the mode: toolchanges by the larger `Total`, nozzle hours by the larger value per tool (both sides updated), firmwareRes files by the newer modification time. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
 
+## Which computer can be the SBC
+
+Any one with Linux and systemd (Debian, Ubuntu, Raspberry Pi OS, Armbian, Mint), on the same network, with SSH on and a user that can use `sudo`: a Raspberry, an Orange Pi, a mini PC, an old notebook.
+
+- **Without Klipper**: it runs the plugins for a printer in SoC mode. The API Server refuses to switch to tunneled mode, because nothing would drive the printer.
+- **With Klipper and Moonraker** ([opencreator-tunnel](https://github.com/FlashForge-C5-Modding-Group/opencreator-tunnel)) and the USB cable: tunneled mode too. They can be installed later: the plugins that are already there are loaded at their next start.
+
+The first plugin installed on the printer asks for it once: IP address, user, SSH port, password. It installs there the oc-plugin manager and the Mode Monitor, and links the two; after that nothing is asked any more. To add it later: **+ Add SBC** in the dashboard of the API Server.
+
 ## Access from other networks
 
 This server answers only to the network where the printer is; to anyone else it says `Access denied`, with the address it sees. For a VPN (Tailscale, WireGuard) or another VLAN: Dashboard, **Infos**, **Allowed networks**, one per line, for example `100.64.0.0/10` or `10.8.0.0/24`. It asks the same password as the plugins, and needs no restart. At most 16; outside the private ranges and `100.64.0.0/10` only up to a `/24`. The SBC has its own list. By hand: `/usr/data/opencreator/api-server-networks.txt`.

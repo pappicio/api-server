@@ -1,5 +1,5 @@
 #!/bin/sh
-# "Add SBC" of the dashboard: everything the SBC needs for these plugins (oc-plugin manager, Mode Monitor) is
+# "Add SBC" of the dashboard, for a Raspberry, an Orange Pi, a mini PC, an old notebook with Linux: everything the SBC needs for these plugins (oc-plugin manager, Mode Monitor) is
 # installed there over SSH, and what is missing or old here too. By hand:  sh scripts/add-sbc.sh
 # Afterwards the API Server finds the SBC by itself, with OpenCreator's link.
 set -u

@@ -829,9 +829,10 @@
             const add = el("button", "oc-pl-button primary", "+ Add SBC");
             add.type = "button";
             add.addEventListener("click", () => runJob("Add SBC",
-                "Installs on the SBC, over SSH, what these plugins need: oc-plugin manager, Mode Monitor and mDNS. " +
-                "Its IP address, user and password are asked in the next window.\n\n" +
-                "The SBC must be on, on the same network, and already have Klipper for tunneled mode (opencreator-tunnel).",
+                "Any computer with Linux (Debian, Ubuntu, Raspberry Pi OS, Armbian, Mint): a Raspberry, an Orange Pi, a mini PC, an old notebook. " +
+                "It must be on, on the same network, with SSH on.\n\n" +
+                "Its IP address, user and password are asked once, in the next window. Then the two are linked and nothing is asked any more.\n\n" +
+                "Without Klipper it runs the plugins for the printer in SoC mode. With Klipper (opencreator-tunnel) and the USB cable, tunneled mode too.",
                 { action: "add-sbc" }));
             block.append(add, el("small", "", "No SBC found. If there is one, check that it is on and connected."));
             return;
