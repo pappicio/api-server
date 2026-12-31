@@ -45,13 +45,11 @@
         parent.appendChild(line);
     };
 
-    const addressRow = (parent, kind, hostname, ip, online) => {
+    const addressRow = (parent, kind, ip, online) => {
         const line = el("div", "oc-row");
         line.dataset.host = kind;
         const label = el("span", "oc-label");
-        label.appendChild(document.createTextNode(`${kind} name: `));
-        label.appendChild(el("span", "oc-good", hostname));
-        label.appendChild(document.createTextNode(" - IP:"));
+        label.appendChild(document.createTextNode(`${kind} IP:`));
         line.appendChild(label);
         line.appendChild(el("span", `oc-value oc-${online ? "good" : "bad"}`, ip || "Unavailable"));
         parent.appendChild(line);
@@ -59,10 +57,9 @@
 
     const addressRows = (parent, data) => {
         const network = data.network || {};
-        addressRow(parent, "SBC", network.radxa_hostname || "opencreatorsbc.local",
-            network.radxa_ip, !!data.external_host?.reachable);
-        addressRow(parent, "SOC", network.creator_hostname || "opencreatorsoc.local",
-            network.creator_ip, !!network.creator_ip);
+        keepAddresses(data);
+        addressRow(parent, "SBC", network.radxa_ip, !!data.external_host?.reachable);
+        addressRow(parent, "SOC", network.creator_ip, !!network.creator_ip);
     };
 
     // Updates only the address and print state rows, without redrawing the page.
@@ -92,10 +89,21 @@
             : state;
     };
 
+    const MINE = "opencreatorsoc.local";
+    // The names in the links of the plugins are only labels: the browser gets the address, no mDNS needed.
+    const addresses = {};
+    const keepAddresses = data => {
+        const n = data?.network || {};
+        if (n.creator_ip) addresses["opencreatorsoc.local"] = n.creator_ip;
+        if (n.radxa_ip) addresses["opencreatorsbc.local"] = n.radxa_ip;
+    };
+    const byIp = link => String(link || "").replace(/^(https?:\/\/)(opencreators(?:oc|bc)\.local)(?=[:/]|$)/i,
+        (all, scheme, name) => scheme + (addresses[name.toLowerCase()] || (name.toLowerCase() === MINE ? location.hostname : name)));
+
     // In tunneled mode Klipper runs on the other side: link to its Mainsail.
     const showRemote = (info, data) => {
         if (data.soc?.mode !== "tunneled") return;
-        const host = data.network?.radxa_hostname || "opencreatorsbc.local";
+        const host = data.network?.radxa_ip || "opencreatorsbc.local";
         for (const line of info.querySelectorAll("[data-remote] .oc-value")) {
             const link = el("a", "", "On SBC ↗");
             link.href = `${window.location.protocol}//${host}/`;
@@ -144,7 +152,7 @@
         const seen = new Set();
         const buttons = [];
         const add = (item, sbc) => {
-            const link = item.open_link || "";
+            const link = byIp(item.open_link);
             if (!/^https?:\/\//i.test(link) || seen.has(link)) return;
             seen.add(link);
             const button = el("a", sbc ? "oc-plugin-link oc-plugin-link-sbc" : "oc-plugin-link", item.name || item.id);
@@ -325,7 +333,7 @@
                     card.appendChild(el("p", "oc-pl-warning", `${sv.name}: ${sv.detail}`));
             }
             const actions = el("div", "oc-pl-actions");
-            const link = plugin.open_link || (twin && twin.open_link) || "";
+            const link = byIp(plugin.open_link || (twin && twin.open_link));
             if (/^https?:\/\//i.test(link)) {
                 const open = el("a", "oc-pl-button primary oc-pl-open", "Open");
                 open.href = link;
@@ -641,7 +649,7 @@
     let sbcFilter = "all";
     // The plugins the others stand on, on the two machines: first in the lists, in this order (after the plugin manager), framed
     // in blue, updated like the others, no Remove button. The others keep the order they come in, by name.
-    const ESSENTIAL = ["api-server", "opencreator-mdns", "oc-tunneled-mdns", "oc-tunneled-mode-monitor"];
+    const ESSENTIAL = ["api-server", "oc-tunneled-mode-monitor"];
     const place = p => p.kind === "manager" ? -1 : ESSENTIAL.includes(p.id) ? ESSENTIAL.indexOf(p.id) : ESSENTIAL.length;
     const essentialFirst = list => [...list].sort((a, b) => place(a) - place(b));
 
@@ -708,7 +716,7 @@
         const actions = el("div", "oc-pl-actions");
         if (/^https?:\/\//i.test(p.open_link || "")) {
             const open = el("a", "oc-pl-button primary oc-pl-open", "Open");
-            open.href = p.open_link;
+            open.href = byIp(p.open_link);
             open.target = "_blank";
             open.rel = "noopener noreferrer";
             actions.appendChild(open);
@@ -821,9 +829,10 @@
             const add = el("button", "oc-pl-button primary", "+ Add SBC");
             add.type = "button";
             add.addEventListener("click", () => runJob("Add SBC",
-                "Installs on the SBC, over SSH, what these plugins need: oc-plugin manager, Mode Monitor and mDNS. " +
-                "Its IP address, user and password are asked in the next window.\n\n" +
-                "The SBC must be on, on the same network, and already have Klipper for tunneled mode (opencreator-tunnel).",
+                "Any computer with Linux (Debian, Ubuntu, Raspberry Pi OS, Armbian, Mint): a Raspberry, an Orange Pi, a mini PC, an old notebook. " +
+                "It must be on, on the same network, with SSH on.\n\n" +
+                "Its IP address, user and password are asked once, in the next window. Then the two are linked and nothing is asked any more.\n\n" +
+                "Without Klipper it runs the plugins for the printer in SoC mode. With Klipper (opencreator-tunnel) and the USB cable, tunneled mode too.",
                 { action: "add-sbc" }));
             block.append(add, el("small", "", "No SBC found. If there is one, check that it is on and connected."));
             return;
@@ -1432,7 +1441,82 @@
         if (change) window.setTimeout(() => loadTouch(), 3000);
     }
 
+    // Who may open this page from another network (VPN, VLAN): a list, changed with the password
+    async function openNetworks() {
+        let draft, error = "";
+        try {
+            const response = await fetch("/api/networks", { cache: "no-store" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const now = await response.json();
+            draft = now.networks.join("\n");
+        } catch (problem) {
+            window.alert(`Unable to read the allowed networks: ${problem.message}`);
+            return;
+        }
+        for (;;) {
+            const text = await new Promise(resolve => {
+                const { back, box } = modal("Allowed networks");
+                const form = el("form", "oc-command-form");
+                const note = el("p", "", "This page answers only to the network where the printer is. Add here the other ones that may use it.\n\nOne per line: 100.64.0.0/10 (Tailscale), 10.8.0.0/24 (a VPN), 192.168.50.0/24 (another VLAN), or a single address. The SBC has its own list, on its page.\n\nWhoever is on these networks can use this page like someone at home. Never open the port 8765 on your router.");
+                note.style.whiteSpace = "pre-wrap";
+                form.appendChild(note);
+                if (error) form.appendChild(el("p", "oc-bad", error));
+                const area = el("textarea", "oc-modal-input");
+                area.rows = 5;
+                area.spellcheck = false;
+                area.placeholder = "none";
+                area.value = draft;
+                area.setAttribute("aria-label", "Allowed networks");
+                form.appendChild(area);
+                const close = value => { back.remove(); resolve(value); };
+                const actions = el("div", "oc-pl-actions");
+                const ok = el("button", "oc-pl-button primary", "Save");
+                ok.type = "submit";
+                const cancel = el("button", "oc-pl-button", "Cancel");
+                cancel.type = "button";
+                cancel.addEventListener("click", () => close(null));
+                actions.append(ok, cancel);
+                form.appendChild(actions);
+                form.addEventListener("submit", event => { event.preventDefault(); close(area.value); });
+                box.appendChild(form);
+                area.focus();
+            });
+            if (text === null) return;
+            draft = text;
+            error = "";
+            let wrong = "", answer;
+            do {
+                const login = await askLogin("Allowed networks", draft.trim() || "No other network.", "SSH account of the Creator (SOC). It is not stored.", socUser, wrong);
+                if (!login) return;
+                try {
+                    const response = await fetch("/api/networks", {
+                        method: "POST",
+                        headers: { "X-OC-Update": "1", "Content-Type": "application/json" },
+                        body: JSON.stringify({ ...login, networks: draft.trim().split(/[\s,;]+/).join(" ") })
+                    });
+                    answer = await response.json();
+                } catch (problem) {
+                    answer = { success: false, error: problem.message };
+                }
+                wrong = !answer.success && /password|user /i.test(answer.error || "") ? answer.error : "";
+            } while (wrong);
+            if (answer.success) return;
+            error = answer.error || "Not saved";
+        }
+    }
+
+    function networksRow(parent) {
+        const line = el("div", "oc-row");
+        line.appendChild(el("span", "oc-label", "Access from other networks"));
+        const open = el("button", "oc-pl-button", "Allowed networks");
+        open.type = "button";
+        open.addEventListener("click", openNetworks);
+        line.appendChild(open);
+        parent.appendChild(line);
+    }
+
     function render(data, pluginData, syncData) {
+        keepAddresses(data);
         const content = document.getElementById("oc-dashboard-content");
         content.replaceChildren();
 
@@ -1461,6 +1545,7 @@
             data.soc.mode ? "good" : "bad");
         row(info, "Screen",
             data.creator.screen || "Unknown");
+        networksRow(info);
 
         renderControls(printer, data);
         const external = data.external_host || {};

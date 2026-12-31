@@ -20,6 +20,21 @@ PORT = 8888
 WATCH_SECONDS = 30              # how often the list of the macros to report is read
 EVENT_MAX = 3 * 1024 * 1024
 IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+LINKS = (os.path.join(ROOT, "plugins", ".link.json"),)
+
+
+def linked():
+    """The other machine's address in OpenCreator's own link (oc-plugin link), or ""."""
+    for path in LINKS:
+        try:
+            with open(path, encoding="utf-8") as f:
+                link = json.load(f)
+            ip = str(link.get("address") or "")
+            if link.get("key") and IPV4.fullmatch(ip):
+                return ip
+        except (OSError, ValueError, AttributeError):
+            pass
+    return ""
 
 
 def own_notifier():
@@ -40,8 +55,8 @@ def resolve(host):
 
 
 def sbc_address():
-    """The name, else the address in api-server.json."""
-    ip = resolve(SBC)
+    """The link, else the name, else the address in api-server.json."""
+    ip = linked() or resolve(SBC)
     if ip:
         return ip
     try:

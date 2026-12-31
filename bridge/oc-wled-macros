@@ -56,7 +56,8 @@ gcode:
 """
 
 # The Creator asks Avahi for the IP of the SBC. No "${" (Kalico expands it) and no " ;" (a comment in Klipper files)
-SBC_IP = "H=$(/opt/bin/avahi-resolve-host-name -4 %s 2>/dev/null | cut -f2); [ -n \"$H\" ] || H=%s;"
+SBC_IP = ("H=$(sed -n \"s/.*\\\"address\\\": *\\\"\\([0-9.]*\\)\\\".*/\\1/p\" /usr/data/opencreator/plugins/.link.json 2>/dev/null); "
+          "[ -n \"$H\" ] || H=$(/opt/bin/avahi-resolve-host-name -4 %s 2>/dev/null | cut -f2); [ -n \"$H\" ] || H=%s;")
 
 LIGHT_NOTE = ("# The printer's own light, off because the WLED strip is used. For a dim light change\n"
               "# initial_WHITE (0.0 to 1.0): updates keep your value.\n")

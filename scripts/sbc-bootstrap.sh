@@ -4,15 +4,13 @@
 # 1. removes leftovers of older versions (klipper-mode-monitor and
 #    oc-tunneled-tools systemd services)
 # 2. oc-plugin: OpenCreator's own one (opencreator-tunnel) if there is, else the OC plugin manager for SBC
-# 3. installs oc-tunneled-mdns (mDNS, SBC side) only if missing
-# 4. oc-tunneled-mode-monitor: oc-plugin update if already there, else install.
+# 3. oc-tunneled-mode-monitor: oc-plugin update if already there, else install.
 #    A local copy (not a git checkout) is reinstalled from GitHub, keeping its
 #    data, so oc-plugin update works from then on.
 set -eu
 
 PM_URL="${OC_PM_URL:-https://github.com/pappicio/oc-plugin-manager-for-SBC-.git}"
 PM_DIR="$HOME/oc-plugin-manager-for-SBC"
-MDNS_URL="${OC_MDNS_SBC_URL:-https://github.com/pappicio/oc-tunneled-mdns.git}"
 MM_URL="${OC_MM_URL:-https://github.com/pappicio/oc-tunneled-mode-monitor.git}"
 PLUGINS="${OC_PLUGINS_DIR:-}"
 CART="$HOME/opencreator-tunnel/pi/plugin-manager/install.sh"
@@ -69,15 +67,7 @@ command -v oc-plugin >/dev/null 2>&1 || { echo "ERROR: oc-plugin install failed"
 [ -n "$PLUGINS" ] || PLUGINS=$(sed -n "s/^export OC_PLUGINS_DIR='\(.*\)'\$/\1/p" "$(command -v oc-plugin)")
 [ -n "$PLUGINS" ] || PLUGINS="$HOME/printer_data/plugins"
 
-# ---- 3. oc-tunneled-mdns: only if missing -------------------------------
-if [ -d "$PLUGINS/oc-tunneled-mdns" ]; then
-    echo ">>> oc-tunneled-mdns already installed"
-else
-    echo ">>> installing oc-tunneled-mdns"
-    oc-plugin install "$MDNS_URL" || echo "WARNING: oc-tunneled-mdns not installed (not required)"
-fi
-
-# ---- 4. oc-tunneled-mode-monitor: update if there, else install --------
+# ---- 3. oc-tunneled-mode-monitor: update if there, else install --------
 MM_ID=oc-tunneled-mode-monitor
 if [ -d "$PLUGINS/$MM_ID/.git" ]; then
     echo ">>> updating $MM_ID"

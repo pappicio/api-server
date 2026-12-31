@@ -161,6 +161,14 @@ int oc_change_mode(const char *target, char *message, size_t message_cap) {
     if (!strcmp(current, target)) {
         snprintf(message, message_cap, "Already in requested mode"); return 1;
     }
+    /* an SBC that only runs plugins (a mini PC, an old notebook): in tunneled mode nobody would drive the printer */
+    if (!strcmp(target, "tunneled")) {
+        char *data = NULL; size_t len = 0; int status = 0, none;
+        none = oc_bridge_data_get("sbc_klipper", &data, &len, &status) == 0 && status == 200 && data && strstr(data, "\"value\":\"0\"");
+        if (none) { const char *age = strstr(data, "\"age_s\":"); none = age && atol(age + 8) < 600; } /* the Mode Monitor says it every minute */
+        free(data);
+        if (none) { snprintf(message, message_cap, "Mode switch blocked: there is no Klipper on the SBC, so nothing would drive the printer in tunneled mode"); return -2; }
+    }
     int moonraker_rc = oc_moonraker_print_state_for_mode(current, state, sizeof(state), &paused);
     if (moonraker_rc == -2) {
         snprintf(message, message_cap, "Mode switch blocked: printer state response is invalid"); return -2;

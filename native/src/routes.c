@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "api.h"
+#include "oc_peer.h"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -62,6 +63,16 @@ static void serve_asset(int fd, const char *filename, const char *type) {
 static const char *status_reason(int s){switch(s){case 200:return "OK";case 400:return "Bad Request";case 403:return "Forbidden";case 404:return "Not Found";case 413:return "Payload Too Large";case 502:return "Bad Gateway";default:return "Internal Server Error";}}
 static void request_body(const char *request,const char **body,size_t *n){char v[32];const char *b=strstr(request,"\r\n\r\n");*body="";*n=0;if(!b)return;b+=4;*body=b;if(header_value(request,"Content-Length",v,sizeof(v))==0){size_t want=(size_t)strtoul(v,NULL,10),have=strlen(b);*n=want<have?want:have;}else *n=strlen(b);}
 static void send_bridge(int fd,int rc,char *data,size_t len,int status){if(rc!=0||!data){json_error(fd,500,"Internal Server Error","Bridge error");return;}send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len);free(data);}
+/* These write in the config of the printer. When both machines are up to date (scripts/oc-peer.sh says so on the two boards) and
+   linked, they are taken only from the link, which signs them, or from this machine. */
+static int only_signed(const char *name){
+    static const char *const names[]={"oc-config","oc-midi-files","oc-notifier-macros","oc-screen","oc-wled-macros","ocpm-lines"};
+    static const char *const both[]={"oc-ready","peer-ready"};char ip[64];size_t i;
+    for(i=0;i<sizeof(names)/sizeof(names[0])&&strcmp(name,names[i]);i++){}
+    if(i==sizeof(names)/sizeof(names[0])||oc_peer_linked(ip,sizeof(ip)))return 0;
+    for(i=0;i<2;i++){char *data=NULL;size_t len=0;int status=0,rc=oc_bridge_data_get(both[i],&data,&len,&status);free(data);if(rc||status!=200)return 0;}
+    return 1;
+}
 /* bacheca + comandi generici: ritorna 1 se ha gestito la richiesta */
 static int handle_bridge(int fd,const char *peer,const char *method,const char *path,const char *request){
     char *data=NULL;size_t len=0;int status=500,rc;const char *body;size_t bn;
@@ -82,6 +93,12 @@ static int handle_bridge(int fd,const char *peer,const char *method,const char *
         if(strcmp(method,"POST"))bn=0;
         if(oc_remote_request(method,fwd,bn?"text/plain":NULL,extra,body,bn,timeout,&data,&len,&status)!=0){json_error(fd,502,"Bad Gateway","SBC unreachable");return 1;}
         send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len);free(data);return 1;}
+    /* the same commands, from the SBC through OpenCreator's link: its service on this machine has checked the signature.
+       The headers do not come through, and the address of who asks is this machine's: so the time is in the address, and the peer is the SBC */
+    if(!strncmp(path,"/api/peer-cmd/",14)&&!strcmp(method,"POST")){char ip[64];const char *end=strstr(request,"\r\n"),*t=strstr(request,"?t=");
+        if(strcmp(peer,"127.0.0.1")||oc_peer_linked(ip,sizeof(ip))){json_error(fd,403,"Forbidden","Only through the link (oc-plugin link)");return 1;}
+        request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+14,body,bn,t&&t<end?atoi(t+3):30,ip,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
+    if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")&&strcmp(peer,"127.0.0.1")&&only_signed(path+9)){json_error(fd,403,"Forbidden","This command is taken only signed, through the link of the two machines: see oc-plugin link");return 1;}
     if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")){char t[16];int timeout=30;if(header_value(request,"X-OC-Timeout",t,sizeof(t))==0)timeout=atoi(t);request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+9,body,bn,timeout,peer,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
     return 0;
 }
@@ -89,7 +106,10 @@ static int handle_bridge(int fd,const char *peer,const char *method,const char *
 void oc_handle_request(int fd, const char *peer, const char *request) {
     char method[8]={0}, target[1024]={0}, path[1024]={0}, mode[32], screen[128];
     if (sscanf(request, "%7s %1023s", method, target) != 2) { json_error(fd,400,"Bad Request","Bad request"); return; }
-    if (!allowed(peer)) { json_error(fd,403,"Forbidden","Access denied"); return; }
+    if (!allowed(peer) && !oc_network_allowed(peer)) {
+        char b[400]; int n = snprintf(b,sizeof(b),"{\"error\":\"Access denied\",\"your_address\":\"%s\",\"help\":\"This address is not on the network of the printer. From a device that is, open this page and add its network under Allowed networks.\"}",peer);
+        send_response(fd,403,"Forbidden","application/json; charset=utf-8",b,(size_t)n); return;
+    }
     snprintf(path, sizeof(path), "%s", target); char *q = strchr(path, '?'); if (q) *q='\0';
     size_t plen=strlen(path); while (plen>1 && path[plen-1]=='/') path[--plen]='\0';
     if (handle_bridge(fd,peer,method,path,request)) return;
@@ -124,6 +144,12 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
             data=oc_machine_choice(body?body+4:"",&status);
             send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+        }
+        if (!strcmp(path,"/api/networks")) {
+            char guard[8], *data=NULL; size_t len=0; int status=500; const char *body=strstr(request,"\r\n\r\n");
+            if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+            if (oc_networks_set(body?body+4:"",peer,&data,&len,&status)!=0) { json_error(fd,500,"Internal Server Error","Unable to save"); return; }
+            send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
         }
         if (!strcmp(path,"/api/oc-setup")) {
             const char *body=strstr(request,"\r\n\r\n"); char *data=NULL; size_t len=0;
@@ -190,6 +216,11 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/api/happyscreen")) {
         int status=200; char *data=oc_machine_choice(NULL,&status);
         send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+    }
+    if (!strcmp(path,"/api/networks")) {
+        char *data=NULL; size_t len=0;
+        if (oc_networks_get(peer,&data,&len)!=0) { json_error(fd,500,"Internal Server Error","Out of memory"); return; }
+        send_response(fd,200,"OK","application/json; charset=utf-8",data,len); free(data); return;
     }
     if (!strcmp(path,"/api/plugin-job")) {
         char *data=NULL; size_t len=0;

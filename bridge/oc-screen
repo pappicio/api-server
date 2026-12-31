@@ -335,6 +335,8 @@ get_url() { curl -s -m "$1" "$2" 2>/dev/null; }
 set_host() {
     MOONRAKER_HOST=127.0.0.1
     [ "$MODE" = tunneled ] || return 0
+    NAME="$(sed -n 's/.*"address"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$OC/plugins/.link.json" 2>/dev/null | head -n 1)"     # OpenCreator's link
+    if ip_ok "$NAME"; then MOONRAKER_HOST="$NAME"; return 0; fi
     NAME="$(sed -n 's/.*"remote_host"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OC/api-server.json" 2>/dev/null | head -n 1)"
     case "$NAME" in ''|*[!A-Za-z0-9._-]*) MOONRAKER_HOST=""; return 1 ;; esac
     if ip_ok "$NAME"; then MOONRAKER_HOST="$NAME"; return 0; fi
