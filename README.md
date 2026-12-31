@@ -612,7 +612,7 @@ For itself, this plugin also installs or checks:
 
 - **At install** it asks if an SBC is connected. If yes, it asks IP address (suggested when `opencreatorsbc.local` answers), user `[pi]`,
   SSH port `[22]` and password. Without an SBC, only the Creator side is installed.
-- What is already there is never touched. The password goes to `ssh` only and is not stored.
+- What is already there is updated only when its repository has a newer version; its settings stay. The password goes to `ssh` only and is not stored.
 - **An update** asks for the other machine only if something is missing there or too old.
 - If the other machine is off or the password is wrong, this plugin is installed all the same.
 - The link of OpenCreator between the printer and the SBC ([oc-plugin link](https://opencreatorcfw.github.io/cfw/rpi-klipper/link/)), in tunneled mode only: it asks `Link the printer and the SBC? [Y/n]` once and then does it for you. The key travels over SSH only. API Server and Mode Monitor keep talking to each other in their own way, with or without the link. Later, from the plugin folder: `sh scripts/oc-link.sh --ask`; to undo it: `oc-plugin link --remove` on both.
