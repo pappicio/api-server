@@ -568,6 +568,12 @@ The API checks the Moonraker belonging to the current mode: local Moonraker in S
 
 Remote synchronization runs before changing the mode marker, and the newest data always wins whatever the mode: toolchanges by the larger `Total`, nozzle hours by the larger value per tool (both sides updated), firmwareRes files by the newer modification time. The oc-zsafe-home flag (`zsafe_last_z.json`) is mirrored from the current mode's side (M84 first, so Klipper saves Z): copied if present, deleted on the other side if absent; best effort, it never blocks the switch. If the External Host is unreachable, the transition continues with local data. If the host is reachable but synchronization fails, the transition is aborted. The browser's blocked page returns to the exact same-host Referer after five seconds.
 
+## Access from other networks
+
+This server answers only to the network where the printer is; to anyone else it says `Access denied`, with the address it sees. For a VPN (Tailscale, WireGuard) or another VLAN: Dashboard, **Infos**, **Allowed networks**, one per line, for example `100.64.0.0/10` or `10.8.0.0/24`. It asks the same password as the plugins, and needs no restart. At most 16; outside the private ranges and `100.64.0.0/10` only up to a `/24`. The SBC has its own list. By hand: `/usr/data/opencreator/api-server-networks.txt`.
+
+Whoever is on an allowed network can do everything the page does. Do not open the port 8765 on the router.
+
 ## Between the two machines (1.36.0)
 
 - **Address**: from OpenCreator's link (`<plugins>/.link.json`), else mDNS if it is there, else the saved one. No names needed; links in the pages and in the Mainsail menu are by IP and follow it.

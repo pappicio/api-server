@@ -43,6 +43,7 @@ static void *serve_client(void *arg) {
 int main(void) {
     int one=1; struct sockaddr_in addr;
     signal(SIGINT,stop_server); signal(SIGTERM,stop_server);
+    signal(SIGPIPE,SIG_IGN); /* a browser that leaves halfway through an answer must not stop the server */
     /* one heap for all threads: each client thread would otherwise keep its own arena */
     mallopt(M_ARENA_MAX,1); mallopt(M_TRIM_THRESHOLD,64*1024);
     server_fd=socket(AF_INET,SOCK_STREAM,0); if(server_fd<0){perror("socket");return 1;}
@@ -55,7 +56,7 @@ int main(void) {
     oc_machine_start();
     while(running){
         struct sockaddr_in client; socklen_t len=sizeof(client); int fd=accept(server_fd,(struct sockaddr*)&client,&len);
-        if(fd<0){if(errno==EINTR)continue;if(!running)break;perror("accept");break;}
+        if(fd<0){if(errno==EINTR||errno==ECONNABORTED)continue;if(!running)break;perror("accept");break;}
         client_ctx *ctx = calloc(1, sizeof(*ctx)); pthread_t thread;
         if (!ctx) { close(fd); continue; }
         ctx->fd=fd; inet_ntop(AF_INET,&client.sin_addr,ctx->peer,sizeof(ctx->peer));

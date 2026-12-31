@@ -106,7 +106,10 @@ static int handle_bridge(int fd,const char *peer,const char *method,const char *
 void oc_handle_request(int fd, const char *peer, const char *request) {
     char method[8]={0}, target[1024]={0}, path[1024]={0}, mode[32], screen[128];
     if (sscanf(request, "%7s %1023s", method, target) != 2) { json_error(fd,400,"Bad Request","Bad request"); return; }
-    if (!allowed(peer)) { json_error(fd,403,"Forbidden","Access denied"); return; }
+    if (!allowed(peer) && !oc_network_allowed(peer)) {
+        char b[400]; int n = snprintf(b,sizeof(b),"{\"error\":\"Access denied\",\"your_address\":\"%s\",\"help\":\"This address is not on the network of the printer. From a device that is, open this page and add its network under Allowed networks.\"}",peer);
+        send_response(fd,403,"Forbidden","application/json; charset=utf-8",b,(size_t)n); return;
+    }
     snprintf(path, sizeof(path), "%s", target); char *q = strchr(path, '?'); if (q) *q='\0';
     size_t plen=strlen(path); while (plen>1 && path[plen-1]=='/') path[--plen]='\0';
     if (handle_bridge(fd,peer,method,path,request)) return;
@@ -141,6 +144,12 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
             if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
             data=oc_machine_choice(body?body+4:"",&status);
             send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+        }
+        if (!strcmp(path,"/api/networks")) {
+            char guard[8], *data=NULL; size_t len=0; int status=500; const char *body=strstr(request,"\r\n\r\n");
+            if (header_value(request,"X-OC-Update",guard,sizeof(guard))!=0 || strcmp(guard,"1")) { json_error(fd,403,"Forbidden","Missing X-OC-Update header"); return; }
+            if (oc_networks_set(body?body+4:"",peer,&data,&len,&status)!=0) { json_error(fd,500,"Internal Server Error","Unable to save"); return; }
+            send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,len); free(data); return;
         }
         if (!strcmp(path,"/api/oc-setup")) {
             const char *body=strstr(request,"\r\n\r\n"); char *data=NULL; size_t len=0;
@@ -207,6 +216,11 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/api/happyscreen")) {
         int status=200; char *data=oc_machine_choice(NULL,&status);
         send_response(fd,status,status_reason(status),"application/json; charset=utf-8",data,strlen(data)); free(data); return;
+    }
+    if (!strcmp(path,"/api/networks")) {
+        char *data=NULL; size_t len=0;
+        if (oc_networks_get(peer,&data,&len)!=0) { json_error(fd,500,"Internal Server Error","Out of memory"); return; }
+        send_response(fd,200,"OK","application/json; charset=utf-8",data,len); free(data); return;
     }
     if (!strcmp(path,"/api/plugin-job")) {
         char *data=NULL; size_t len=0;

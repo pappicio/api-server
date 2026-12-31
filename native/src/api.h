@@ -30,6 +30,9 @@ int oc_plugin_job_status(char **json, size_t *len);
 int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status);
 /* auth.c: SSH account of the Creator. NULL if right, else the error */
 const char *oc_check_login(const char *user, const char *password);
+int oc_network_allowed(const char *address);
+int oc_networks_get(const char *peer, char **json, size_t *len);
+int oc_networks_set(const char *body, const char *peer, char **json, size_t *len, int *status);
 int oc_job_field(const char *body, const char *key, char *out, size_t cap);
 int oc_job_running(void);
 int oc_job_run(const char *cmd, const char *meta);
