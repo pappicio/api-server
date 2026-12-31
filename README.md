@@ -577,6 +577,8 @@ Any one with Linux and systemd (Debian, Ubuntu, Raspberry Pi OS, Armbian, Mint),
 
 The first plugin installed on the printer asks for it once: IP address, user, SSH port, password. It installs there the oc-plugin manager and the Mode Monitor, and links the two; after that nothing is asked any more. To add it later: **+ Add SBC** in the dashboard of the API Server.
 
+OpenCreator copies the settings between the printer and the SBC by itself (`OC_CONFIG_SYNC`), the folders of these plugins included. Each folder belongs to one machine only, `api-server` to the printer and `mode-monitor` to the SBC: the copy on the other one is removed (here `config/mode-monitor`, when the API Server starts), so that it never comes back over newer files.
+
 ## Access from other networks
 
 This server answers only to the network where the printer is; to anyone else it says `Access denied`, with the address it sees. For a VPN (Tailscale, WireGuard) or another VLAN: Dashboard, **Infos**, **Allowed networks**, one per line, for example `100.64.0.0/10` or `10.8.0.0/24`. It asks the same password as the plugins, and needs no restart. At most 16; outside the private ranges and `100.64.0.0/10` only up to a `/24`. The SBC has its own list. By hand: `/usr/data/opencreator/api-server-networks.txt`.
