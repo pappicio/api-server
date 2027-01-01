@@ -9,11 +9,25 @@
       "note": "Works on its own. For complete mode switching and data synchronization it also needs the Mode Monitor on the Raspberry Pi, Orange Pi, Radxa ZERO 3W or another compatible Linux host: https://github.com/pappicio/oc-tunneled-mode-monitor. The installer sets it up there."
     },
     {
-      "id": "c5-patches",
-      "name": "Creator 5 Patches",
+      "id": "oc-afc-restore-patch",
+      "name": "AFC Restore Patch",
       "author": "pappicio",
-      "description": "Custom patches for the FlashForge Creator 5 (Mainsail no longer stops on 'Method not found' while Klipper starts).",
-      "url": "https://github.com/pappicio/c5-patches.git"
+      "description": "Tool changes with AFC: after the new head is picked up, the carriage does not go back to the X/Y saved before the change; the print's next move takes it where it has to go. Speed, feed rate and flow factors and absolute/relative modes are still restored. Pause, resume and errors are not changed.",
+      "url": "https://github.com/pappicio/oc-afc-restore-patch.git"
+    },
+    {
+      "id": "oc-c5-pickup-patch",
+      "name": "C5 Pickup Patch",
+      "author": "pappicio",
+      "description": "Homing before a print: when X and Y are already homed, no head is on the carriage and all four are docked, C5_HOME_FOR_PRINT homes only Z instead of X, Y and Z again. In every other case OpenCreator's own homing runs. Head pickup is OpenCreator's own, not changed.",
+      "url": "https://github.com/pappicio/oc-c5-pickup-patch.git"
+    },
+    {
+      "id": "oc-kalico-update-fix",
+      "name": "Kalico Update Fix",
+      "author": "pappicio",
+      "description": "Cleaner update page: hides Moonraker's warnings 'Unofficial remote url' and 'Repo not on official remote/branch' for the Creator 5 Kalico, and 'untracked source files' for the .py files that OpenCreator and the plugins link into Moonraker and Klipper. Mainsail no longer stops on 'Method not found' while Klipper starts. Updates work as before; real problems are still shown.",
+      "url": "https://github.com/pappicio/oc-kalico-update-fix.git"
     },
     {
       "id": "oc-enable-cancel-print",
