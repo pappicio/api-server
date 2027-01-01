@@ -73,6 +73,11 @@ static int only_signed(const char *name){
     for(i=0;i<2;i++){char *data=NULL;size_t len=0;int status=0,rc=oc_bridge_data_get(both[i],&data,&len,&status);free(data);if(rc||status!=200)return 0;}
     return 1;
 }
+/* the buttons of the Dashboard: a browser sends this header only from a page of this same address */
+static int from_page(const char *name,const char *request){
+    char v[8];
+    return !strcmp(name,"oc-screen")&&header_value(request,"X-OC-Update",v,sizeof(v))==0&&!strcmp(v,"1");
+}
 /* bacheca + comandi generici: ritorna 1 se ha gestito la richiesta */
 static int handle_bridge(int fd,const char *peer,const char *method,const char *path,const char *request){
     char *data=NULL;size_t len=0;int status=500,rc;const char *body;size_t bn;
@@ -98,7 +103,7 @@ static int handle_bridge(int fd,const char *peer,const char *method,const char *
     if(!strncmp(path,"/api/peer-cmd/",14)&&!strcmp(method,"POST")){char ip[64];const char *end=strstr(request,"\r\n"),*t=strstr(request,"?t=");
         if(strcmp(peer,"127.0.0.1")||oc_peer_linked(ip,sizeof(ip))){json_error(fd,403,"Forbidden","Only through the link (oc-plugin link)");return 1;}
         request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+14,body,bn,t&&t<end?atoi(t+3):30,ip,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
-    if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")&&strcmp(peer,"127.0.0.1")&&only_signed(path+9)){json_error(fd,403,"Forbidden","This command is taken only signed, through the link of the two machines: see oc-plugin link");return 1;}
+    if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")&&strcmp(peer,"127.0.0.1")&&!from_page(path+9,request)&&only_signed(path+9)){json_error(fd,403,"Forbidden","This command is taken only signed, through the link of the two machines: see oc-plugin link");return 1;}
     if(!strncmp(path,"/api/cmd/",9)&&!strcmp(method,"POST")){char t[16];int timeout=30;if(header_value(request,"X-OC-Timeout",t,sizeof(t))==0)timeout=atoi(t);request_body(request,&body,&bn);rc=oc_bridge_cmd_run(path+9,body,bn,timeout,peer,&data,&len,&status);send_bridge(fd,rc,data,len,status);return 1;}
     return 0;
 }
@@ -125,6 +130,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(method,"POST")) {
         if (!strcmp(path,"/api/screen/grumpy") || !strcmp(path,"/api/screen/helix") || !strcmp(path,"/api/screen/happy")) {
             const char *screen = path + strlen("/api/screen/");
+            if (!strcmp(screen,"helix") && oc_small_memory() && !oc_helix_installed()) { json_error(fd,409,"Conflict","HelixScreen is not installed: this printer has 256 MB of memory"); return; }
             if (oc_set_screen(screen) != 0) { json_error(fd,500,"Internal Server Error","Unable to update screen selection"); return; }
             char b[96]; int n = snprintf(b,sizeof(b),"{\"success\":true,\"screen\":\"%s\"}",screen);
             send_response(fd,200,"OK","application/json; charset=utf-8",b,(size_t)n); return;
@@ -271,7 +277,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/api/status")) {
         if (oc_get_mode(mode,sizeof(mode))) strcpy(mode,"unknown");
         if (oc_get_screen(screen,sizeof(screen))) strcpy(screen,"unknown");
-        char b[256]; int n=snprintf(b,sizeof(b),"{\"mode\":\"%s\",\"screen\":\"%s\",\"usb_sbc\":%s}",mode,screen,oc_usb_sbc()?"true":"false");
+        char b[256]; int n=snprintf(b,sizeof(b),"{\"mode\":\"%s\",\"screen\":\"%s\",\"usb_sbc\":%s,\"small_memory\":%s,\"helix\":%s}",mode,screen,oc_usb_sbc()?"true":"false",oc_small_memory()?"true":"false",oc_helix_installed()?"true":"false");
         send_response(fd,200,"OK","application/json; charset=utf-8",b,(size_t)n); return;
     }
     if (!strcmp(path,"/api/printer/info")) {

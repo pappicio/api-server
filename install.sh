@@ -350,6 +350,9 @@ else:
     print("[API Server] Creator IP unavailable. Navigation was not changed.")
 PY
 
+# HelixScreen on a printer with 256 MB of memory: a warning, and the question whether to remove it
+sh "$PLUGIN_DIR/bridge/oc-screen" advise || true
+
 echo "[API Server] Installation completed successfully."
 
 # Mainsail injection is read by the web server (not root): keep it readable

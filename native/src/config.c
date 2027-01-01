@@ -61,6 +61,21 @@ static const char *config_dir(void) {
     return p && *p ? p : "/usr/data/firmwareRes/config";
 }
 
+/* the same limit as in oc-switchscreen of OpenCreator */
+int oc_small_memory(void) {
+    const char *e = getenv("OC_MEM_KB"); char line[128]; long kb = 0; FILE *f;
+    if (e && *e) kb = atol(e);
+    else if ((f = fopen("/proc/meminfo", "r"))) {
+        while (!kb && fgets(line, sizeof(line), f)) if (!strncmp(line, "MemTotal:", 9)) kb = atol(line + 9);
+        fclose(f);
+    }
+    return kb > 0 && kb < 393216;
+}
+int oc_helix_installed(void) {
+    char path[600];
+    return snprintf(path, sizeof(path), "%s/../helixscreen", base_dir()) < (int)sizeof(path) && access(path, F_OK) == 0;
+}
+
 static int usb_is(const char *dir, const char *name, const char *file, const char *want) {
     char path[600], got[64]; FILE *f; size_t n;
     if (snprintf(path, sizeof(path), "%s/%s/%s", dir, name, file) >= (int)sizeof(path) || !(f = fopen(path, "r"))) return 0;

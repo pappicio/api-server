@@ -31,6 +31,9 @@ int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status)
 /* auth.c: SSH account of the Creator. NULL if right, else the error */
 const char *oc_check_login(const char *user, const char *password);
 int oc_network_allowed(const char *address);
+/* config.c: a printer with 256 MB of memory (HelixScreen is too big for it), and is HelixScreen there */
+int oc_small_memory(void);
+int oc_helix_installed(void);
 /* config.c: the SBC on the USB port of the printer, the cable of the tunneled mode: 1 there, 0 not there, -1 cannot tell */
 int oc_usb_sbc(void);
 /* names.c: answers for opencreatorsoc.local while the tick "local-names" is on */

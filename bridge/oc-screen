@@ -6,7 +6,11 @@
 #   happy | grumpy | helix   the switch, made by oc-switchscreen of OpenCreator. Not during a print
 #   status                   {"mode","screen","running","installed","busy","last"}
 #   address                  the screen that is on reads Moonraker of the right machine: this one in SoC mode, the SBC in tunneled mode
-#   get                      downloads GrumpyScreen and HelixScreen, if they are missing
+#   get                      downloads the screens that are missing. HelixScreen not on a printer with 256 MB of memory,
+#                            unless the user wants it all the same: get-helix. no-helix: the answer was no, not asked again
+#   remove-helix             256 MB only: another screen is switched on first, if HelixScreen is the one that is on
+#   advise                   256 MB only, for the installers: says that HelixScreen is too big and, on a terminal, asks to remove it
+#   keep-helix               the answer was no: not asked again
 #   on | off                 the Display Manager is on the SBC, or no longer: its macros in the Klipper of the printer
 #   boot                     from the start of the API Server: "address", if the Display Manager is on the SBC
 # With display-manager installed on the printer a switch only writes the file that it watches, and the rest is left to it.
@@ -24,6 +28,12 @@ HELIX_SETTINGS="$D/helixscreen/config/settings.json"
 SCREENS="happy grumpy helix"
 MARK="$OC/bridge/oc-screen.on"
 MACROS="$CONFIG_DIR/api-server/oc-tunneled-display-manager.cfg"
+KEEP="$OC/.helix-keep"
+NO="$OC/.helix-no"
+# the same limit as in oc-switchscreen: printers with 256 MB of memory
+MEM_KB="${OC_MEM_KB:-$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)}"
+small() { [ "${MEM_KB:-999999}" -lt 393216 ] 2>/dev/null; }
+have_helix() { [ -f "$D/helixscreen/bin/helix-screen" ]; }
 TMP="${OC_SCREEN_TMP:-/tmp}"
 LOG="$TMP/oc-display-manager.log"
 LOCK="$TMP/.oc-screen.lock"
@@ -392,7 +402,8 @@ switchscreen() {
         OUTPUT="oc-switchscreen is missing or too old: update OpenCreator"; log "ERROR: $OUTPUT"
         return 1
     fi
-    OUTPUT="$(sh "$SWITCHSCREEN" "$1" 2>&1)"
+    FORCE=""; [ "$1" != helix ] || ! small || FORCE=--force       # the user wanted it with 256 MB too
+    OUTPUT="$(sh "$SWITCHSCREEN" "$1" $FORCE 2>&1)"
     RESULT=$?
     log "oc-switchscreen $1 (exit $RESULT): $OUTPUT"
     return "$RESULT"
@@ -445,12 +456,76 @@ job_address() {
 job_get() {
     lock || exit 1
     BAD=""
-    [ -f "$D/grumpyscreen/grumpyscreen" ] || { last "downloading GrumpyScreen"; get_grumpy >> "$LOG" 2>&1 || BAD="GrumpyScreen"; }
-    [ -f "$D/helixscreen/bin/helix-screen" ] || { last "downloading HelixScreen"; get_helix >> "$LOG" 2>&1 || BAD="$BAD HelixScreen"; }
+    [ -f "$D/happyscreen/happyscreen" ] || { last "downloading HappyScreen"; get_happy >> "$LOG" 2>&1 || BAD="HappyScreen"; }
+    [ -f "$D/grumpyscreen/grumpyscreen" ] || { last "downloading GrumpyScreen"; get_grumpy >> "$LOG" 2>&1 || BAD="$BAD GrumpyScreen"; }
+    { small && [ "${1:-}" != helix ]; } || have_helix || { last "downloading HelixScreen"; get_helix >> "$LOG" 2>&1 || BAD="$BAD HelixScreen"; }
+    if small && [ "${1:-}" = helix ] && have_helix; then : > "$KEEP"; rm -f "$NO"; fi         # wanted: the installers do not ask to remove it
     # only the chosen one may start with the printer
     find_running && turn_off_others "$RUNNING"
     if [ -n "$BAD" ]; then last "not downloaded:$( [ "${BAD# }" = "$BAD" ] && echo " ")$BAD"; else last "all the screens are there"; fi
     [ -z "$BAD" ]
+}
+
+# HelixScreen goes away. If it is the one that is on, another one first
+job_remove_helix() {
+    lock || exit 1
+    if find_running && [ "$RUNNING" = helix ]; then
+        set_host 1 || true
+        for NEW in happy grumpy; do
+            [ "$NEW" = happy ] || [ -f "$D/grumpyscreen/grumpyscreen" ] || continue
+            if own_manager; then
+                write_screen "$NEW"; N=0
+                while find_loop helix && [ "$N" -lt 45 ]; do sleep 2; N=$((N + 1)); done
+            else
+                [ -z "$MOONRAKER_HOST" ] || host_ok "$NEW" || write_host "$NEW"
+                if switchscreen "$NEW"; then
+                    turn_off_others "$NEW"; write_screen "$NEW"; sleep 2
+                    [ -z "$MOONRAKER_HOST" ] || fix_host "$NEW"
+                fi
+            fi
+            find_loop helix || break
+        done
+    fi
+    if find_processes helix; then last "HelixScreen is still on, and no other screen could be switched on: not removed"; exit 1; fi
+    read_screen
+    [ "$SCREEN" != helix ] || { find_running && write_screen "$RUNNING"; }
+    rm -rf "$D/helixscreen" "$KEEP"
+    : > "$NO"
+    last "HelixScreen removed"
+}
+
+advise() {
+    small && [ -d "$D/helixscreen" ] || return 0
+    [ ! -f "$KEEP" ] || return 0
+    echo "WARNING: this printer has 256 MB of memory. HelixScreen is not recommended on it: it can run the printer out of memory."
+    if printing 127.0.0.1 || ! ( : < /dev/tty > /dev/tty ) 2>/dev/null; then
+        echo "It should be uninstalled: use the button \"Uninstall Helix to free RAM\" in the dashboard."; return 0
+    fi
+    printf 'HelixScreen is installed on this printer, which has only 256 MB of memory: it should be uninstalled.\nUninstall HelixScreen now? [Y/n]: ' > /dev/tty
+    read -r ANSWER < /dev/tty || ANSWER=n
+    case "$ANSWER" in
+        n|N|no|NO|No) : > "$KEEP"; echo "HelixScreen stays, at your own risk. To uninstall it later: the button \"Uninstall Helix to free RAM\" in the dashboard." ;;
+        *) sh "$SELF" --remove-helix > /dev/null 2>&1; head -n 1 "$LAST" ;;
+    esac
+}
+
+get_happy() {
+    SRC="$OC/opencreator-fs/fs/usr/data/happyscreen/happyscreen.cfg"; REPO=FlashForge-C5-Modding-Group/HappyScreen
+    CURL=curl; [ ! -x /opt/bin/curl ] || CURL=/opt/bin/curl
+    URL="https://github.com/$REPO/releases/latest/download/happyscreen"
+    # it redirects to .../releases/download/TAG/happyscreen
+    TAG="$( unset LD_LIBRARY_PATH; "$CURL" -fsS -m 30 -o /dev/null -w '%{redirect_url}' "$URL" )" || return 1
+    case "$TAG" in */releases/download/*) TAG="${TAG%/*}"; TAG="${TAG##*/}" ;; *) return 1 ;; esac
+    H="$D/happyscreen/happyscreen"
+    [ -f "$SRC" ] && mkdir -p "$D/happyscreen" && ( unset LD_LIBRARY_PATH; "$CURL" -fsSL --retry 3 -o "$H.new" "$URL" ) &&
+        [ "$(dd if="$H.new" bs=1 skip=1 count=3 2>/dev/null)" = ELF ] || { rm -f "$H.new"; return 1; }
+    [ -f "$H.cfg" ] || cp "$SRC" "$H.cfg"
+    printf '{"project_name": "happyscreen", "project_owner": "%s", "version": "%s", "asset_name": "happyscreen"}\n' "${REPO%%/*}" "$TAG" > "$D/happyscreen/release_info.json"
+    CONF="$OC/klipper/config/moonraker.conf"
+    if [ -f "$CONF" ] && ! grep -q '^\[update_manager happyscreen\]' "$CONF"; then
+        printf '\n[update_manager happyscreen]\ntype: executable\nchannel: stable\nrepo: %s\npath: /usr/data/happyscreen\nis_system_service: False\n' "$REPO" >> "$CONF"
+    fi
+    chmod 644 "$H.new" && mv -f "$H.new" "$H"      # off: only the chosen screen may start
 }
 
 get_helix() {
@@ -576,6 +651,7 @@ write_macros() {
         echo "# Written by OC Tunneled Display Manager: changes are lost at its next update."
         echo "# The switch is made here, by the API Server: the SBC may be off."
         for S in GRUMPY:GrumpyScreen HELIX:HelixScreen HAPPY:HappyScreen; do
+            if [ "${S%%:*}" = HELIX ] && small && ! have_helix; then continue; fi
             UP="${S%%:*}"; LOW="$(echo "$UP" | tr 'A-Z' 'a-z')"
             printf '\n[gcode_shell_command switch_%s]\ncommand: curl -sS --max-time 10 -X POST -d %s http://127.0.0.1:8765/api/cmd/oc-screen\ntimeout: 12.\nverbose: False\n' "$LOW" "$LOW"
             printf '\n[gcode_macro SCREEN_%s]\ndescription: Switch to %s\ngcode:\n    RUN_SHELL_COMMAND CMD=switch_%s\n' "$UP" "${S#*:}" "$LOW"
@@ -595,19 +671,27 @@ status() {
     done
     if busy; then B=true; else B=false; fi
     L="$(head -n 1 "$LAST" 2>/dev/null | tr -d '\000-\037"\\' | cut -c1-300)"
-    printf '{"mode":"%s","screen":"%s","running":"%s","installed":[%s],"busy":%s,"last":"%s"}\n' "$MODE" "$SCREEN" "$RUNNING" "$HAVE" "$B" "$L"
+    printf '{"mode":"%s","screen":"%s","running":"%s","installed":[%s],"busy":%s,"last":"%s","small_memory":%s,"keep_helix":%s,"no_helix":%s}\n' "$MODE" "$SCREEN" "$RUNNING" "$HAVE" "$B" "$L" \
+        "$(small && echo true || echo false)" "$([ -f "$KEEP" ] && echo true || echo false)" "$([ -f "$NO" ] && echo true || echo false)"
 }
 
 case "${1:-}" in
     --switch) job_switch "$2" ;;
     --address) job_address "$2" ;;
-    --get) job_get; exit $? ;;
+    --get) job_get "${2:-}"; exit $? ;;
+    --remove-helix) job_remove_helix; exit $? ;;
+    advise) advise; exit 0 ;;
     '') read -r WHAT || true ;;
     *) WHAT="$1" ;;
 esac
 
 case "${WHAT:-}" in
     happy | grumpy | helix)
+        if [ "$WHAT" = helix ] && small && ! have_helix; then
+            # the one that asked may have written it in the file already
+            find_running && [ "$RUNNING" != helix ] && write_screen "$RUNNING"
+            fail "HelixScreen is not installed: this printer has 256 MB of memory"
+        fi
         if own_manager; then
             write_screen "$WHAT"
             read_screen; [ "$SCREEN" = "$WHAT" ] || fail "cannot write $SCREEN_FILE"
@@ -643,11 +727,29 @@ case "${WHAT:-}" in
         [ -f "$MARK" ] && ! own_manager || exit 0
         later --address 12 ;;
     get)
-        if [ -f "$D/grumpyscreen/grumpyscreen" ] && [ -f "$D/helixscreen/bin/helix-screen" ]; then echo "all the screens are there"; exit 0; fi
+        if [ -f "$D/happyscreen/happyscreen" ] && [ -f "$D/grumpyscreen/grumpyscreen" ] && { small || have_helix; }; then echo "all the screens are there"; exit 0; fi
         busy && fail "busy: try again in a moment"
         echo "downloading" > "$LAST"
         later --get
         echo "downloading" ;;
+    get-helix)
+        have_helix && { echo "HelixScreen is there"; exit 0; }
+        busy && fail "busy: try again in a moment"
+        echo "downloading" > "$LAST"
+        later --get helix
+        echo "downloading" ;;
+    no-helix) : > "$NO"; echo "HelixScreen is not installed" ;;
+    remove-helix)
+        small || fail "only for printers with 256 MB of memory"
+        [ -d "$D/helixscreen" ] || { echo "HelixScreen is not installed"; exit 0; }
+        busy && fail "the screen is being changed: try again in a moment"
+        AT=127.0.0.1
+        [ "$MODE" != tunneled ] || { set_host 1; AT="$MOONRAKER_HOST"; }
+        [ -z "$AT" ] || ! printing "$AT" || fail "a print is running: uninstall it after it ends"
+        echo "removing HelixScreen" > "$LAST"
+        later --remove-helix
+        echo "removing HelixScreen" ;;
+    keep-helix) : > "$KEEP"; echo "HelixScreen stays" ;;
     on)
         ! own_manager || fail "the printer has its own Display Manager: oc-plugin remove display-manager"
         grep -q 'happyscreen' "$SWITCHSCREEN" 2>/dev/null || fail "oc-switchscreen is missing or too old: update OpenCreator"
@@ -664,6 +766,6 @@ case "${WHAT:-}" in
             rm -f "$MACROS"; echo "Macros SCREEN_ removed."; restart_klipper
         fi
         echo "The screen that is on stays on." ;;
-    *) fail "happy, grumpy, helix, status, address, get, on or off" ;;
+    *) fail "happy, grumpy, helix, status, address, get, get-helix, no-helix, remove-helix, keep-helix, on or off" ;;
 esac
 exit 0

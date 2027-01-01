@@ -32,13 +32,13 @@ python3 "$ROOT/native/tests/mock-sbc.py" >/dev/null 2>&1 & SBC_PID=$!
 for _ in $(seq 1 50); do if curl -sS http://127.0.0.1:17125/ >/dev/null 2>&1; then break; fi; sleep 0.1; done
 for _ in $(seq 1 50); do if curl -sS http://127.0.0.1:17126/api/status >/dev/null 2>&1; then break; fi; sleep 0.1; done
 mkdir -p "$TMP/usb/1-1"; echo 1d6b >"$TMP/usb/1-1/idVendor"; echo 0104 >"$TMP/usb/1-1/idProduct"; echo c5-tunnel >"$TMP/usb/1-1/manufacturer"
-export OC_USB_DEVICES="$TMP/usb"
+export OC_USB_DEVICES="$TMP/usb" OC_MEM_KB=506000
 OC_MOONRAKER_HOST=127.0.0.1 OC_RADXA_HOST=printer-sbc.local OC_AVAHI_RESOLVER="$TMP/avahi-resolve" OC_RADXA_PORT=17126 OC_MOONRAKER_PORT=17125 OC_API_TOOLCHANGES_FILE="$TMP/base/klipper/config/toolchanges.txt" OC_API_NOZZLE_FILE="$TMP/base/klipper/config/c5_misc_variables.cfg" OC_API_BASE_DIR="$TMP/base" OC_API_CONFIG_DIR="$TMP/config" OC_API_DASHBOARD_DIR="$TMP/frontend" OC_API_PLUGIN_DIR="$TMP/plugins" OC_API_PLUGIN_CATALOG="$TMP/plugin-catalog.json" OC_API_PLUGIN_MANAGER="$TMP/oc-plugin" OC_API_RADXA_TEMP_FILE="$TMP/base/tmp/radxa_soc_temp" "$ROOT/native/build/api-server-native" >"$TMP/server.log" 2>&1 & PID=$!
 for _ in $(seq 1 50); do
     if curl -fsS http://127.0.0.1:8765/api/status >/dev/null 2>&1; then break; fi
     sleep 0.1
 done
-[ "$(curl -fsS http://127.0.0.1:8765/api/status)" = '{"mode":"soc","screen":"helix","usb_sbc":true}' ]
+[ "$(curl -fsS http://127.0.0.1:8765/api/status)" = '{"mode":"soc","screen":"helix","usb_sbc":true,"small_memory":false,"helix":false}' ]
 [ "$(curl -fsS http://127.0.0.1:8765/status)" = 'off' ]
 curl -fsS http://127.0.0.1:8765/api/commands | grep -q '"grumpy"'
 curl -fsS http://127.0.0.1:8765/ | grep -q 'native dashboard'
