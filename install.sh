@@ -339,11 +339,11 @@ if creator:
         navigation.append(entry)
 
     os.makedirs(os.path.dirname(navi_path), exist_ok=True)
-    backup(navi_path)
-
-    with open(navi_path, "w") as f:
+    with open(navi_path + ".tmp", "w") as f:
         json.dump(navigation, f, indent=2)
         f.write("\n")
+    os.chmod(navi_path + ".tmp", 0o644)
+    os.replace(navi_path + ".tmp", navi_path)
 
     print("[API Server] Mainsail navigation configured.")
 else:

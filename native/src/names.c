@@ -25,7 +25,7 @@
 #define NAME "opencreatorsoc"
 #define GROUP 0xE00000FBu /* 224.0.0.251 */
 
-static int names_on(void) {
+int oc_names_on(void) {
     const char *b = getenv("OC_API_BRIDGE_DIR");
     char path[600], c = 0;
     int fd;
@@ -142,7 +142,7 @@ static time_t wait_gone(void) { const char *p = getenv("OC_USB_WAIT"); return p 
 
 static void *names_loop(void *arg) {
     const char *navi = getenv("NAVI");
-    int s = -1, was = names_on(), now;
+    int s = -1, was = oc_names_on(), now;
     pid_t child = 0;
     int entry = -1, usb;
     char mode[16];
@@ -162,7 +162,7 @@ static void *names_loop(void *arg) {
         if (t - looked < 3) continue; /* a busy network must not make this read the files all the time */
         looked = t;
         if (child && waitpid(child, NULL, WNOHANG) != 0) child = 0;
-        now = names_on();
+        now = oc_names_on();
         if (now && s < 0 && (s = listen_open()) >= 0) joined = 0;
         if (!now && s >= 0) { close(s); s = -1; }
         if (s >= 0 && (!joined || t - joined >= 30)) { join_all(s); joined = t; }
