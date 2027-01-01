@@ -60,10 +60,11 @@ if os.path.isfile(navi_path):
     ]
 
     if len(updated) != len(navigation):
-        backup(navi_path)
-        with open(navi_path, "w") as f:
+        with open(navi_path + ".tmp", "w") as f:
             json.dump(updated, f, indent=2)
             f.write("\n")
+        os.chmod(navi_path + ".tmp", 0o644)
+        os.replace(navi_path + ".tmp", navi_path)
         print("[API Server] Removed Tunneled Mode navigation entry.")
 
 print("[API Server] Configuration preserved.")
