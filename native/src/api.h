@@ -31,6 +31,8 @@ int oc_plugin_job_input(const char *body, char **json, size_t *len, int *status)
 /* auth.c: SSH account of the Creator. NULL if right, else the error */
 const char *oc_check_login(const char *user, const char *password);
 int oc_network_allowed(const char *address);
+/* config.c: the SBC on the USB port of the printer, the cable of the tunneled mode: 1 there, 0 not there, -1 cannot tell */
+int oc_usb_sbc(void);
 /* names.c: answers for opencreatorsoc.local while the tick "local-names" is on */
 void oc_names_start(void);
 int oc_networks_get(const char *peer, char **json, size_t *len);

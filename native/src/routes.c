@@ -271,7 +271,7 @@ void oc_handle_request(int fd, const char *peer, const char *request) {
     if (!strcmp(path,"/api/status")) {
         if (oc_get_mode(mode,sizeof(mode))) strcpy(mode,"unknown");
         if (oc_get_screen(screen,sizeof(screen))) strcpy(screen,"unknown");
-        char b[256]; int n=snprintf(b,sizeof(b),"{\"mode\":\"%s\",\"screen\":\"%s\"}",mode,screen);
+        char b[256]; int n=snprintf(b,sizeof(b),"{\"mode\":\"%s\",\"screen\":\"%s\",\"usb_sbc\":%s}",mode,screen,oc_usb_sbc()?"true":"false");
         send_response(fd,200,"OK","application/json; charset=utf-8",b,(size_t)n); return;
     }
     if (!strcmp(path,"/api/printer/info")) {

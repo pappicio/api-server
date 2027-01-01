@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -58,6 +59,26 @@ static const char *base_dir(void) {
 static const char *config_dir(void) {
     const char *p = getenv("OC_API_CONFIG_DIR");
     return p && *p ? p : "/usr/data/firmwareRes/config";
+}
+
+static int usb_is(const char *dir, const char *name, const char *file, const char *want) {
+    char path[600], got[64]; FILE *f; size_t n;
+    if (snprintf(path, sizeof(path), "%s/%s/%s", dir, name, file) >= (int)sizeof(path) || !(f = fopen(path, "r"))) return 0;
+    n = fread(got, 1, sizeof(got) - 1, f); fclose(f);
+    got[n] = '\0';
+    got[strcspn(got, "\r\n")] = '\0';
+    return !strcmp(got, want);
+}
+/* what c5-tunnel-gadget.sh of the SBC says of itself, the same that OpenCreator's oc_pair.py looks for */
+int oc_usb_sbc(void) {
+    const char *dir = getenv("OC_USB_DEVICES"); DIR *d; struct dirent *e; int found = 0;
+    if (!dir || !*dir) dir = "/sys/bus/usb/devices";
+    if (!(d = opendir(dir))) return -1;
+    while (!found && (e = readdir(d)))
+        found = e->d_name[0] != '.' && usb_is(dir, e->d_name, "idProduct", "0104") && usb_is(dir, e->d_name, "idVendor", "1d6b")
+            && usb_is(dir, e->d_name, "manufacturer", "c5-tunnel");
+    closedir(d);
+    return found;
 }
 
 int oc_get_mode(char *out, size_t cap) {
@@ -160,6 +181,10 @@ int oc_change_mode(const char *target, char *message, size_t message_cap) {
     }
     if (!strcmp(current, target)) {
         snprintf(message, message_cap, "Already in requested mode"); return 1;
+    }
+    /* never to a tunnel that is not there: the printer would be left with nobody that drives it. Back to SoC always works */
+    if (!strcmp(target, "tunneled") && oc_usb_sbc() == 0) {
+        snprintf(message, message_cap, "Mode switch blocked: the SBC is not on the USB port of the printer. Is it on, and is the cable in?"); return -2;
     }
     /* an SBC that only runs plugins (a mini PC, an old notebook): in tunneled mode nobody would drive the printer */
     if (!strcmp(target, "tunneled")) {

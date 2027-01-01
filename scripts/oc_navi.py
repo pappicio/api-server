@@ -107,6 +107,18 @@ def refresh(items):
 def main(argv):
     action = argv[0]
     items = load(NAVI, list)
+    if action == "tunneled":                # on|off: the entry of install.sh, only while the SBC is on the USB cable (names.c)
+        there = [i for i in items if isinstance(i, dict) and i.get("title") == "Tunneled Mode"]
+        me = oc_net.MINE if names_on() else oc_net.own()
+        if argv[1:] == ["off"] and there:
+            write(NAVI, [i for i in items if i not in there])
+        elif argv[1:] == ["on"] and not there and me and os.path.isdir(os.path.dirname(NAVI)):
+            write(NAVI, items + [{"title": "Tunneled Mode", "href": "http://%s:8765/go_tunneled" % me, "target": "_self",
+                                  "icon": "M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z", "position": 90}])
+        else:
+            return
+        print("Menu: Tunneled Mode %s" % argv[1])
+        return
     if action == "refresh":
         if items and refresh(items):
             save(items)

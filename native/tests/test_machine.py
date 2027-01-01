@@ -1,5 +1,5 @@
 """The page "Creator + SBC" of the touchscreen.   make host; python3 tests/test_machine.py [BINARY]   (needs port 8765 free)"""
-import json, os, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,9 +64,15 @@ def script(path, text, mode=0o755):
     os.chmod(path, mode)
 script(oc + "/bridge/cmd/oc-happyscreen", 'echo "$*" >> %s/pages\necho page $2\n' % data)
 script(mark, "", 0o644)
+usb = data + "/usb"
+def cable(there):
+    shutil.rmtree(usb, ignore_errors=True); os.makedirs(usb + "/1-1")
+    for n, v in (("idVendor", "1d6b"), ("idProduct", "0104" if there else "0002"), ("manufacturer", "c5-tunnel" if there else "Linux")):
+        with open(usb + "/1-1/" + n, "w") as f: f.write(v + "\n")
+cable(True)
 service = subprocess.Popen([sys.argv[1] if len(sys.argv) > 1 else ROOT + "/build/api-server-native"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(
     os.environ, OC_API_BASE_DIR=oc, OC_MOONRAKER_HOST="127.0.0.1", OC_MOONRAKER_PORT=PORT, OC_SBC_MOONRAKER_PORT=PORT, OC_RADXA_HOST="127.0.0.1", OC_RADXA_PORT="1",
-    OC_API_JOB_DIR=data + "/job", OC_API_WEBUI_DIRS=data))
+    OC_API_JOB_DIR=data + "/job", OC_API_WEBUI_DIRS=data, OC_USB_DEVICES=usb))
 
 
 def pages():
@@ -115,6 +121,12 @@ try:
     printer["state"] = "standby"
     printer["sbc"] = False
     check("SBC off", wait(lambda: "off, or not connected" in state()["values"].get("sbc", ""), 12) and state()["values"]["cpu"][1] is False and state()["hidden"] == ["reboot_sbc"], state())
+    cable(False); r = urllib.request.Request("http://127.0.0.1:8765/api/mode/tunneled", b"", method="POST")
+    try: code, said = 200, urllib.request.urlopen(r, timeout=20).read().decode()
+    except urllib.error.HTTPError as e: code, said = e.code, e.read().decode()
+    st = json.load(urllib.request.urlopen("http://127.0.0.1:8765/api/status", timeout=5))
+    check("no USB cable: no button, no switch", "mode" in state()["hidden"] and code != 200 and "USB port" in said and not os.access(mark, os.X_OK) and st["usb_sbc"] is False, (code, said, state()))
+    cable(True); check("the cable is back: so is the button", "mode" not in state()["hidden"], state())
     check("never to tunneled mode without the SBC", "turn it on first" in str(touch("tap", id="mode").get("error")) and not os.access(mark, os.X_OK))
     printer["sbc"] = True; wait(lambda: state()["hidden"] == [], 12)
     touch("tap", id="reboot_creator"); check("restart the Creator", line("The Creator is restarting"), state())

@@ -577,11 +577,19 @@ Any one with Linux and systemd (Debian, Ubuntu, Raspberry Pi OS, Armbian, Mint),
 
 The first plugin installed on the printer asks for it once: IP address, user, SSH port, password. It installs there the oc-plugin manager and the Mode Monitor, and links the two; after that nothing is asked any more. To add it later: **+ Add SBC** in the dashboard of the API Server.
 
+OpenCreator copies the settings between the printer and the SBC by itself (`OC_CONFIG_SYNC`), the folders of these plugins included. Each folder belongs to one machine only, `api-server` to the printer and `mode-monitor` to the SBC: the copy on the other one is removed (here `config/mode-monitor`, when the API Server starts), so that it never comes back over newer files.
+
 ## Access from other networks
 
 This server answers only to the network where the printer is; to anyone else it says `Access denied`, with the address it sees. For a VPN (Tailscale, WireGuard) or another VLAN: Dashboard, **Infos**, **Allowed networks**, one per line, for example `100.64.0.0/10` or `10.8.0.0/24`. It asks the same password as the plugins, and needs no restart. At most 16; outside the private ranges and `100.64.0.0/10` only up to a `/24`. The SBC has its own list. By hand: `/usr/data/opencreator/api-server-networks.txt`.
 
 Whoever is on an allowed network can do everything the page does. Do not open the port 8765 on the router.
+
+## Tunneled mode only with the cable (1.38.0)
+
+The switch to tunneled mode is there only while the printer sees the SBC on its USB port: in the Dashboard, in the Mainsail menu and on the HappyScreen page of API Server. Without the cable the macro `TUNNELED_MODE` refuses too, and says why, so that the printer is never left with nobody that drives it. The comparison of the counters between the two machines follows the same rule. Connect the cable and everything is there again.
+
+The way back to SoC mode is always there in tunneled mode, also with a broken cable.
 
 ## Names instead of addresses (1.37.0)
 

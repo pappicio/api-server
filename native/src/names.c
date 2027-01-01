@@ -127,22 +127,26 @@ static void answer(int s) {
 static const char *plugin_dir(void) { const char *p = getenv("OC_API_PLUGIN_DIR"); return p && *p ? p : "/usr/data/opencreator/plugins"; }
 
 /* the links of the Mainsail menu: names or IP, as the tick says */
-static pid_t menu(void) {
+static pid_t menu(const char *what, const char *how) {
     const char *python = getenv("OC_API_PYTHON");
     char script[600];
     pid_t p;
     if (!python || !*python) python = "/usr/data/python-hf/bin/python3";
     snprintf(script, sizeof(script), "%s/api-server/scripts/oc_navi.py", plugin_dir());
     if (access(script, R_OK) || access(python, X_OK)) return 0;
-    if ((p = fork()) == 0) { execl(python, python, "-I", script, "refresh", (char *)NULL); _exit(127); }
+    if ((p = fork()) == 0) { execl(python, python, "-I", script, what, how, (char *)NULL); _exit(127); }
     return p > 0 ? p : 0;
 }
+
+static time_t wait_gone(void) { const char *p = getenv("OC_USB_WAIT"); return p && *p ? atoi(p) : 120; }
 
 static void *names_loop(void *arg) {
     const char *navi = getenv("NAVI");
     int s = -1, was = names_on(), now;
     pid_t child = 0;
-    time_t seen = 0, looked = 0, joined = 0, t;
+    int entry = -1, usb;
+    char mode[16];
+    time_t gone = 0, seen = 0, looked = 0, joined = 0, t;
     struct timespec c;
     (void)arg;
     if (!navi || !*navi) navi = "/usr/data/opencreator/klipper/config/.theme/navi.json";
@@ -166,7 +170,13 @@ static void *names_loop(void *arg) {
             struct stat st;
             time_t when = stat(navi, &st) == 0 ? st.st_mtime : 0;
             /* changed here, or the menu was written by a plugin, which puts the IP */
-            if (now != was || (now && when != seen)) { child = menu(); was = now; seen = when; }
+            /* "Tunneled Mode" in the menu only with the SBC on the USB cable. It may be restarting: two minutes before it goes */
+            usb = oc_usb_sbc() != 0;
+            if (usb) gone = 0; else if (!gone) gone = t;
+            if (usb != entry && (usb || t - gone >= wait_gone()) && !oc_get_mode(mode, sizeof(mode)) && !strcmp(mode, "soc")) {
+                child = menu("tunneled", usb ? "on" : "off"); entry = usb;
+            }
+            else if (now != was || (now && when != seen)) { child = menu("refresh", NULL); was = now; seen = when; }
         }
     }
     return NULL;

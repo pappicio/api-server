@@ -1181,23 +1181,26 @@
             actions.appendChild(button);
         }
 
-        const tunneled = el("button", "oc-control-button", "Switch to Tunneled");
-        tunneled.type = "button";
-        tunneled.disabled =
-            data.external_host?.reachable !== true ||
-            data.soc.mode === "tunneled";
+        // only when it can really be done: the SBC on the USB cable. In tunneled mode there is "Go SoC"
+        if (data.soc.mode !== "tunneled" && data.external_host?.usb !== false) {
+            const tunneled = el("button", "oc-control-button", "Switch to Tunneled");
+            tunneled.type = "button";
+            tunneled.disabled =
+                data.external_host?.reachable !== true ||
+                data.soc.mode === "tunneled";
 
-        tunneled.addEventListener("click", () => {
-            if (tunneled.disabled) return;
+            tunneled.addEventListener("click", () => {
+                if (tunneled.disabled) return;
 
-            if (!window.confirm("Switch the Creator 5 to Tunneled mode?")) {
-                return;
-            }
+                if (!window.confirm("Switch the Creator 5 to Tunneled mode?")) {
+                    return;
+                }
 
-            window.top.location.href = `${window.location.protocol}//${window.location.hostname}:8765/go_tunneled`;
-        });
+                window.top.location.href = `${window.location.protocol}//${window.location.hostname}:8765/go_tunneled`;
+            });
 
-        actions.appendChild(tunneled);
+            actions.appendChild(tunneled);
+        }
         controls.appendChild(actions);
         renderCommands(controls, data.soc.mode);
     }
@@ -1643,7 +1646,8 @@
                 : "Not configured",
             external.reachable ? "good" : (external.configured ? "bad" : "")
         );
-        renderSynchronization(content, syncData);
+        // only with a tunneled mode to keep up with: an SBC that only runs plugins has no counters of its own
+        if (data.soc.mode === "tunneled" || data.external_host?.usb !== false) renderSynchronization(content, syncData);
         section(content, "HappyScreen").id = "oc-touch";
         loadTouch();
 

@@ -242,7 +242,7 @@ static Json *hidden(void)
     Json *a = jarr();
     pthread_mutex_lock(&M);
     if (looked && !sbc.known) jpush(a, jstr("reboot_sbc"));
-    if (looked && !has_sbc && !is_tunneled()) jpush(a, jstr("mode"));
+    if (!is_tunneled() && ((looked && !has_sbc) || !oc_usb_sbc())) jpush(a, jstr("mode"));
     pthread_mutex_unlock(&M);
     return a;
 }
