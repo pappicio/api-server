@@ -1,7 +1,7 @@
 {
   "id": "api-server",
   "name": "API Server",
-  "version": "1.39.5",
+  "version": "1.40.0",
   "description": "Native C API Server for Creator 5. The Mode Monitor remains a separate Python component on the SBC. Provided as is, without any warranty: the author accepts no liability of any kind for any damage. Whoever installs or uses it does so at their own risk and under their own full responsibility.",
   "link_port": 8765,
   "install_on": "printer",
