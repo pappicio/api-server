@@ -37,14 +37,6 @@
       "url": "https://github.com/pappicio/oc-enable-cancel-print.git"
     },
     {
-      "id": "klipperscreen-server",
-      "name": "KlipperScreen Server",
-      "author": "pappicio",
-      "description": "Link to the KlipperScreen remote view running on the SBC. Provided as is, without any warranty: the author accepts no liability of any kind for any damage. Whoever installs or uses it does so at their own risk and under their own full responsibility.",
-      "url": "https://github.com/pappicio/klipperscreen-server.git",
-      "note": "Only a link to the page: the viewer itself is oc-tunneled-kscreen-view, on the SBC."
-    },
-    {
       "id": "oc-camera-tuner",
       "name": "OC Camera Tuner",
       "author": "CosmicHarbor",
