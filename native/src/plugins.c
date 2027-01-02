@@ -1,14 +1,17 @@
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "api.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -107,9 +110,103 @@ static int proc_cwd_under(int pid,const char*prefix){char f[64],t[512];ssize_t l
    (RssAnon + RssShmem) and the files it maps (RssFile: executable and libraries). Old kernels
    without those lines: all of statm's RSS counts as its own. */
 static void proc_mem(const proc_ent*x,long*mine,long*file){char f[64],line[128];FILE*fp;long a=-1,sh=0,fi=0;snprintf(f,sizeof(f),"/proc/%d/status",x->pid);fp=fopen(f,"r");if(fp){while(fgets(line,sizeof(line),fp)){if(!strncmp(line,"RssAnon:",8))a=atol(line+8);else if(!strncmp(line,"RssShmem:",9))sh=atol(line+9);else if(!strncmp(line,"RssFile:",8))fi=atol(line+8);}fclose(fp);}if(a<0){*mine=x->rss;*file=0;}else{*mine=a+sh;*file=fi;}}
-/* own: the plugin's processes, their own memory only. tree: + the processes they launched and the
-   libraries, counted once (the largest RssFile): processes of one plugin load the same libraries. */
-static void proc_ram(proc_ent*p,int n,const char*dir,long*own,long*tree){char prefix[600];int any=0;char in[4096];*own=-1;*tree=-1;if(n<=0||n>4096||snprintf(prefix,sizeof(prefix),"%s/",dir)>=(int)sizeof(prefix))return;memset(in,0,sizeof(in));for(int i=0;i<n;i++){proc_ent*x=&p[i];int shell=!strcmp(x->comm,"sh")||!strcmp(x->comm,"bash")||!strcmp(x->comm,"dash")||!strcmp(x->comm,"ash")||!strcmp(x->comm,"sleep");x->match=0;x->deny=0;if(proc_under(x->path,prefix)||proc_cwd_under(x->pid,prefix)||proc_cmd_has(x->pid,prefix)){if(proc_lower_in(x->comm,"grumpyscreen")||proc_lower_in(x->comm,"happyscreen")||proc_lower_in(x->comm,"helix"))x->deny=1;else if(!shell)x->match=1;if(x->match||x->deny)in[i]=1;}}for(int pass=0;pass<8;pass++){int ch=0;for(int i=0;i<n;i++)if(!in[i])for(int j=0;j<n;j++)if(in[j]&&p[i].ppid==p[j].pid){in[i]=1;ch=1;break;}if(!ch)break;}{long o=0,t=0,tf=0;for(int i=0;i<n;i++){long m=0,fl=0;if(p[i].match||in[i])proc_mem(&p[i],&m,&fl);if(p[i].match){o+=m;any=1;}if(in[i]&&strcmp(p[i].comm,"sleep")){t+=m;if(fl>tf)tf=fl;}}t+=tf;if(any){*own=o;*tree=t;}}}
+/* Who maps which file (executables and libraries), for all the processes: a file that only one plugin uses is its own. */
+typedef struct {unsigned dev;unsigned long ino;int proc;} map_ent;
+typedef struct {map_ent *e;size_t n,cap;} map_list;
+/* the next file of an open /proc/PID/maps; path may be NULL */
+static int map_next(FILE *fp, map_ent *m, char *path, size_t cap) {
+    char line[700];
+    while (fgets(line, sizeof(line), fp)) {
+        unsigned major, minor; unsigned long ino; int at = 0; size_t l = strlen(line);
+        int whole = l && line[l-1] == '\n';
+        if (whole) line[l-1] = 0;
+        else { int c; while ((c = fgetc(fp)) != EOF && c != '\n') {} }
+        if (sscanf(line, "%*s %*s %*s %x:%x %lu %n", &major, &minor, &ino, &at) != 3 || !ino || !at || line[at] != '/') continue;
+        m->dev = major << 20 | minor; m->ino = ino;
+        if (path) snprintf(path, cap, "%s", whole ? line + at : "");
+        return 1;
+    }
+    return 0;
+}
+static FILE *map_open(int pid) { char f[64]; snprintf(f, sizeof(f), "/proc/%d/maps", pid); return fopen(f, "r"); }
+static void map_all(const proc_ent *p, int n, map_list *list) {
+    memset(list, 0, sizeof(*list));
+    for (int i = 0; i < n; i++) {
+        FILE *fp = map_open(p[i].pid); map_ent m, last = {0, 0, 0};
+        if (!fp) continue;
+        while (map_next(fp, &m, NULL, 0)) {
+            if (m.ino == last.ino && m.dev == last.dev) continue;
+            last = m; m.proc = i;
+            if (list->n == list->cap) {
+                size_t cap = list->cap ? list->cap * 2 : 1024; map_ent *e = realloc(list->e, cap * sizeof(*e));
+                if (!e) break;
+                list->e = e; list->cap = cap;
+            }
+            list->e[list->n++] = m;
+        }
+        fclose(fp);
+    }
+}
+/* kB of a file that are in memory now */
+static long file_kb(const char *path) {
+    struct stat st; long kb = 0, page = sysconf(_SC_PAGESIZE); int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    if (page > 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (256L << 20)) {
+        size_t pages = ((size_t)st.st_size + (size_t)page - 1) / (size_t)page;
+        void *at = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0); unsigned char *in = malloc(pages);
+        if (at != MAP_FAILED) {
+            if (in && mincore(at, (size_t)st.st_size, in) == 0) for (size_t i = 0; i < pages; i++) if (in[i] & 1) kb += page / 1024;
+            munmap(at, (size_t)st.st_size);
+        }
+        free(in);
+    }
+    close(fd);
+    return kb;
+}
+/* kB of the files that only the processes in "in" use */
+static long own_files(const proc_ent *p, int n, const char *in, const map_list *all) {
+    map_ent *seen = NULL; size_t sn = 0, cap = 0; long kb = 0;
+    for (int i = 0; i < n; i++) {
+        FILE *fp; map_ent m; char path[600];
+        if (!in[i] || !(fp = map_open(p[i].pid))) continue;
+        while (map_next(fp, &m, path, sizeof(path))) {
+            size_t k;
+            for (k = 0; k < sn && (seen[k].ino != m.ino || seen[k].dev != m.dev); k++) {}
+            if (k < sn) continue;
+            if (sn == cap) { map_ent *e = realloc(seen, (cap += 64) * sizeof(*e)); if (!e) break; seen = e; }
+            seen[sn++] = m;
+            for (k = 0; k < all->n && (all->e[k].ino != m.ino || all->e[k].dev != m.dev || in[all->e[k].proc]); k++) {}
+            if (k == all->n) kb += file_kb(path);
+        }
+        fclose(fp);
+    }
+    free(seen);
+    return kb;
+}
+/* What would be free without the plugin: the memory of its processes and of those they launched, and the files (programs,
+   libraries) that nobody else uses. The screens (HappyScreen...) are programs of their own. -1: nothing runs. */
+static long proc_ram(const proc_ent *p, int n, const char *dir, const map_list *all) {
+    char prefix[600], in[4096], not[4096]; int any = 0; long kb = 0, files = 0, own;
+    if (n <= 0 || n > 4096 || snprintf(prefix, sizeof(prefix), "%s/", dir) >= (int)sizeof(prefix)) return -1;
+    memset(in, 0, sizeof(in)); memset(not, 0, sizeof(not));
+    for (int i = 0; i < n; i++) {
+        const char *c = p[i].comm;
+        if (proc_lower_in(c, "grumpyscreen") || proc_lower_in(c, "happyscreen") || proc_lower_in(c, "helix")) not[i] = 1;
+        else if (proc_under(p[i].path, prefix) || proc_cwd_under(p[i].pid, prefix) || proc_cmd_has(p[i].pid, prefix)) {
+            in[i] = 1;
+            if (strcmp(c, "sh") && strcmp(c, "bash") && strcmp(c, "dash") && strcmp(c, "ash") && strcmp(c, "sleep")) any = 1;
+        }
+    }
+    if (!any) return -1;
+    for (int pass = 0, more = 1; pass < 8 && more; pass++) {
+        more = 0;
+        for (int i = 0; i < n; i++) if (!in[i] && !not[i])
+            for (int j = 0; j < n; j++) if (in[j] && p[i].ppid == p[j].pid) { in[i] = 1; more = 1; break; }
+    }
+    for (int i = 0; i < n; i++) if (in[i]) { long m = 0, f = 0; proc_mem(&p[i], &m, &f); kb += m; files += f; }
+    own = own_files(p, n, in, all);
+    return kb + (own < files ? own : files);        /* a file can be in memory without being used */
+}
 
 /* startup items of type service, as oc-plugin runs them: pid file in .run, its marker in /proc,
    and the last "===" line of the log (a crashing service keeps being restarted by a live runner) */
@@ -154,8 +251,8 @@ static void services_json(builder*b,const char*id,const char*raw,int disabled){
     }
     braw(b,"]");
 }
-static int collect_plugin_report(plugin_entry *cat,char (*names)[96],char (*state_ids)[96],char (*state_values)[96],int check,char **json,size_t *len){size_t cn=0,nn=0,sn=0;int cart=0;builder b;char*out=malloc(2*1024*1024);if(!out)return -1;b=(builder){out,2*1024*1024,0};out[0]=0;cart=load_catalog(cat,&cn)==0;plugin_names(names,&nn);load_states(state_ids,state_values,&sn);proc_ent*procs=calloc(4096,sizeof(proc_ent));int pn=procs?proc_scan(procs,4096):0;char oc_mode[16]="soc";{char m[32];if(oc_get_mode(m,sizeof(m))==0&&!strcmp(m,"tunneled"))strcpy(oc_mode,"sbc");}braw(&b,"{\"success\":true,\"pluginMode\":");bstr(&b,oc_mode);braw(&b,",\"checked\":");braw(&b,check?"true":"false");braw(&b,",\"catalogOk\":");braw(&b,cart?"true":"false");braw(&b,",\"plugins\":[");int first=1;for(size_t i=0;i<nn;i++){char raw[PLUGIN_TEXT+1]={0},name[160]={0},version[64]="?",id[96]={0},desc[512]={0},link[512]={0},url[512]={0},commit[128]={0},branch[128]={0},update[32]="unknown";int dirty=0;char dir[512];const plugin_entry*e;if(join_path(dir,sizeof(dir),plugin_dir(),names[i],NULL)!=0)continue;(void)manifest(names[i],raw,sizeof(raw),name,sizeof(name),version,sizeof(version),id,sizeof(id),desc,sizeof(desc),link,sizeof(link));if(!id[0])snprintf(id,sizeof(id),"%.95s",names[i]);e=catalog_find(cat,cn,id);git_info(names[i],url,sizeof(url),commit,sizeof(commit),branch,sizeof(branch),&dirty);if(check&&url[0])report_update(names[i],branch,commit,e&&e->url[0]?e->url:url,update,sizeof(update));if(!first)braw(&b,",");first=0;braw(&b,"{\"id\":");bstr(&b,id);braw(&b,",\"name\":");bstr(&b,name[0]?name:(e&&e->name[0]?e->name:id));braw(&b,",\"version\":");bstr(&b,version);braw(&b,",\"description\":");bstr(&b,desc[0]?desc:(e?e->description:""));braw(&b,",\"open_link\":");blink(&b,link);braw(&b,",\"installed\":true,\"state\":");bstr(&b,state_for(id,state_ids,state_values,sn));braw(&b,",\"catalog\":");braw(&b,e?"true":"false");braw(&b,",\"source\":");braw(&b,source_of(e));braw(&b,",\"url\":");bstr(&b,url);braw(&b,",\"commit\":");{char short_commit[8];snprintf(short_commit,sizeof(short_commit),"%.7s",commit);bstr(&b,short_commit);}braw(&b,",\"update\":");if(check)bstr(&b,update);else braw(&b,"null");braw(&b,",\"otherOrigin\":");{char catalog_norm[512];snprintf(catalog_norm,sizeof(catalog_norm),"%s",e?e->url:"");clean_url(catalog_norm);braw(&b,e&&catalog_norm[0]&&url[0]&&strcmp(catalog_norm,url)?"true":"false");}braw(&b,",\"dirty\":");braw(&b,dirty?"true":"false");services_json(&b,id,raw,!strcmp(state_for(id,state_ids,state_values,sn),"disabled"));{long ro=-1,rt=-1;char num[32];proc_ram(procs,pn,dir,&ro,&rt);braw(&b,",\"ramKb\":");if(ro<0)braw(&b,"null");else{snprintf(num,sizeof(num),"%ld",ro);braw(&b,num);}braw(&b,",\"ramTreeKb\":");if(rt<0)braw(&b,"null");else{snprintf(num,sizeof(num),"%ld",rt);braw(&b,num);}}braw(&b,"}");}
-    for(size_t i=0;i<cn;i++){char path[512];if(!cat[i].url[0]||join_path(path,sizeof(path),plugin_dir(),cat[i].id,NULL)!=0||access(path,F_OK)==0)continue;if(!first)braw(&b,",");first=0;braw(&b,"{\"id\":");bstr(&b,cat[i].id);braw(&b,",\"name\":");bstr(&b,cat[i].name[0]?cat[i].name:cat[i].id);braw(&b,",\"description\":");bstr(&b,cat[i].description);braw(&b,cat[i].own?",\"installed\":false,\"catalog\":true,\"own\":true,\"url\":":",\"installed\":false,\"catalog\":true,\"own\":false,\"url\":");bstr(&b,cat[i].url);braw(&b,",\"author\":");bstr(&b,cat[i].author);braw(&b,",\"note\":");bstr(&b,cat[i].note);braw(&b,",\"source\":");braw(&b,source_of(&cat[i]));braw(&b,",\"official\":");braw(&b,cat[i].official?"true":"false");{char want[24];snprintf(want,sizeof(want),"\"%s\"",oc_mode);braw(&b,",\"compatible\":");braw(&b,!cat[i].modes[0]||strstr(cat[i].modes,want)?"true":"false");braw(&b,",\"modes\":");bstr(&b,cat[i].modes);}braw(&b,"}");}free(procs);braw(&b,"]}");*json=out;*len=b.n;return 0;}
+static int collect_plugin_report(plugin_entry *cat,char (*names)[96],char (*state_ids)[96],char (*state_values)[96],int check,char **json,size_t *len){size_t cn=0,nn=0,sn=0;int cart=0;builder b;char*out=malloc(2*1024*1024);if(!out)return -1;b=(builder){out,2*1024*1024,0};out[0]=0;cart=load_catalog(cat,&cn)==0;plugin_names(names,&nn);load_states(state_ids,state_values,&sn);proc_ent*procs=calloc(4096,sizeof(proc_ent));int pn=procs?proc_scan(procs,4096):0;map_list maps;map_all(procs,pn,&maps);char oc_mode[16]="soc";{char m[32];if(oc_get_mode(m,sizeof(m))==0&&!strcmp(m,"tunneled"))strcpy(oc_mode,"sbc");}braw(&b,"{\"success\":true,\"pluginMode\":");bstr(&b,oc_mode);braw(&b,",\"checked\":");braw(&b,check?"true":"false");braw(&b,",\"catalogOk\":");braw(&b,cart?"true":"false");braw(&b,",\"plugins\":[");int first=1;for(size_t i=0;i<nn;i++){char raw[PLUGIN_TEXT+1]={0},name[160]={0},version[64]="?",id[96]={0},desc[512]={0},link[512]={0},url[512]={0},commit[128]={0},branch[128]={0},update[32]="unknown";int dirty=0;char dir[512];const plugin_entry*e;if(join_path(dir,sizeof(dir),plugin_dir(),names[i],NULL)!=0)continue;(void)manifest(names[i],raw,sizeof(raw),name,sizeof(name),version,sizeof(version),id,sizeof(id),desc,sizeof(desc),link,sizeof(link));if(!id[0])snprintf(id,sizeof(id),"%.95s",names[i]);e=catalog_find(cat,cn,id);git_info(names[i],url,sizeof(url),commit,sizeof(commit),branch,sizeof(branch),&dirty);if(check&&url[0])report_update(names[i],branch,commit,e&&e->url[0]?e->url:url,update,sizeof(update));if(!first)braw(&b,",");first=0;braw(&b,"{\"id\":");bstr(&b,id);braw(&b,",\"name\":");bstr(&b,name[0]?name:(e&&e->name[0]?e->name:id));braw(&b,",\"version\":");bstr(&b,version);braw(&b,",\"description\":");bstr(&b,desc[0]?desc:(e?e->description:""));braw(&b,",\"open_link\":");blink(&b,link);braw(&b,",\"installed\":true,\"state\":");bstr(&b,state_for(id,state_ids,state_values,sn));braw(&b,",\"catalog\":");braw(&b,e?"true":"false");braw(&b,",\"source\":");braw(&b,source_of(e));braw(&b,",\"url\":");bstr(&b,url);braw(&b,",\"commit\":");{char short_commit[8];snprintf(short_commit,sizeof(short_commit),"%.7s",commit);bstr(&b,short_commit);}braw(&b,",\"update\":");if(check)bstr(&b,update);else braw(&b,"null");braw(&b,",\"otherOrigin\":");{char catalog_norm[512];snprintf(catalog_norm,sizeof(catalog_norm),"%s",e?e->url:"");clean_url(catalog_norm);braw(&b,e&&catalog_norm[0]&&url[0]&&strcmp(catalog_norm,url)?"true":"false");}braw(&b,",\"dirty\":");braw(&b,dirty?"true":"false");services_json(&b,id,raw,!strcmp(state_for(id,state_ids,state_values,sn),"disabled"));{long ro;char num[32];ro=proc_ram(procs,pn,dir,&maps);braw(&b,",\"ramKb\":");if(ro<0)braw(&b,"null");else{snprintf(num,sizeof(num),"%ld",ro);braw(&b,num);}}braw(&b,"}");}
+    for(size_t i=0;i<cn;i++){char path[512];if(!cat[i].url[0]||join_path(path,sizeof(path),plugin_dir(),cat[i].id,NULL)!=0||access(path,F_OK)==0)continue;if(!first)braw(&b,",");first=0;braw(&b,"{\"id\":");bstr(&b,cat[i].id);braw(&b,",\"name\":");bstr(&b,cat[i].name[0]?cat[i].name:cat[i].id);braw(&b,",\"description\":");bstr(&b,cat[i].description);braw(&b,cat[i].own?",\"installed\":false,\"catalog\":true,\"own\":true,\"url\":":",\"installed\":false,\"catalog\":true,\"own\":false,\"url\":");bstr(&b,cat[i].url);braw(&b,",\"author\":");bstr(&b,cat[i].author);braw(&b,",\"note\":");bstr(&b,cat[i].note);braw(&b,",\"source\":");braw(&b,source_of(&cat[i]));braw(&b,",\"official\":");braw(&b,cat[i].official?"true":"false");{char want[24];snprintf(want,sizeof(want),"\"%s\"",oc_mode);braw(&b,",\"compatible\":");braw(&b,!cat[i].modes[0]||strstr(cat[i].modes,want)?"true":"false");braw(&b,",\"modes\":");bstr(&b,cat[i].modes);}braw(&b,"}");}free(procs);free(maps.e);braw(&b,"]}");*json=out;*len=b.n;return 0;}
 static int check_plugin_update(plugin_entry *cat,const char*id,char**json,size_t*len,int*status){size_t cn=0;const plugin_entry*e;char dir[512],url[512]={0},commit[128]={0},branch[128]={0},tmp[4096],normalized[512],catalog_url[512];int dirty=0,code=0;char*out=malloc(4096);if(!out)return -1;if(!safe_id(id)){*status=400;snprintf(out,4096,"{\"success\":false,\"status\":\"not_trackable\",\"error\":\"Invalid plugin ID\"}");goto done;}load_catalog(cat,&cn);e=catalog_find(cat,cn,id);if(join_path(dir,sizeof(dir),plugin_dir(),id,NULL)!=0){*status=400;snprintf(out,4096,"{\"success\":false,\"status\":\"not_trackable\",\"error\":\"Invalid plugin path\"}");goto done;}struct stat st;if(!e||stat(dir,&st)||!S_ISDIR(st.st_mode)){*status=404;snprintf(out,4096,"{\"success\":false,\"status\":\"not_trackable\",\"error\":\"Plugin is not catalogued or installed\"}");goto done;}if(git_info(id,url,sizeof(url),commit,sizeof(commit),branch,sizeof(branch),&dirty)==0||!url[0]){*status=200;snprintf(out,4096,"{\"success\":true,\"status\":\"not_trackable\",\"error\":\"No Git repository\"}");goto done;}snprintf(catalog_url,sizeof(catalog_url),"%s",e->url);clean_url(catalog_url);snprintf(normalized,sizeof(normalized),"%s",url);clean_url(normalized);if(strcmp(catalog_url,normalized)||!branch[0]){*status=200;snprintf(out,4096,"{\"success\":true,\"status\":\"not_trackable\",\"error\":\"Git origin does not match the plugin catalog or detached HEAD\"}");goto done;}
     char remote[2048],ref[256];snprintf(ref,sizeof(ref),"refs/heads/%s",branch);char*argv[]={(char*)git_path(),(char*)"ls-remote",(char*)e->url,ref,NULL};if(run_cmd(argv,remote,sizeof(remote),10,&code)||code||!remote[0]){*status=200;snprintf(out,4096,"{\"success\":false,\"status\":\"unable_to_check\",\"error\":\"Remote branch not found\"}");goto done;}char remote_hash[128];if(sscanf(remote,"%127s",remote_hash)!=1){*status=200;snprintf(out,4096,"{\"success\":false,\"status\":\"unable_to_check\",\"error\":\"Invalid remote response\"}");goto done;}snprintf(tmp,sizeof(tmp),"%s",remote_hash);*status=200;snprintf(out,4096,"{\"success\":true,\"status\":\"%s\",\"local_commit\":\"%s\",\"remote_commit\":\"%s\",\"branch\":\"%s\",\"dirty\":%s}",strcmp(remote_hash,commit)?"update_available":"up_to_date",commit,remote_hash,branch,dirty?"true":"false");
 done:*json=out;*len=strlen(out);return 0;}
