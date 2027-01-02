@@ -1,0 +1,6 @@
+{
+  "name": "Orca Redirect",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "One address for OrcaSlicer: which Klipper is in use, and the switch"
+}
