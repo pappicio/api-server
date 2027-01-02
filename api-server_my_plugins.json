@@ -41,7 +41,7 @@
       "name": "OC Camera Tuner",
       "author": "CosmicHarbor",
       "description": "Live camera controls for the Creator 5, native C: exposure, white balance, anti-flicker, brightness and more while the stream runs. Profiles written again at boot, light meter, saved views, optional Elgato Key Light. Web page on port 8796.",
-      "url": "https://github.com/CosmicTroll/opencreator-camera-tuner-plugin.git",
+      "url": "https://github.com/CosmicTroll/cosmicharbor-beacon.git",
       "note": "Page: http://<printer IP>:8796/.",
       "requires": {
         "modes": [
